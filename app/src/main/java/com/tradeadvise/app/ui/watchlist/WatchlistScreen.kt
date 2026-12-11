@@ -1,0 +1,321 @@
+package com.tradeadvise.app.ui.watchlist
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tradeadvise.app.domain.model.DailySuggestion
+import com.tradeadvise.app.ui.components.AssetClassBadge
+import com.tradeadvise.app.ui.components.AssetMetaBadges
+import com.tradeadvise.app.ui.theme.LossRed
+import com.tradeadvise.app.ui.theme.NumericStyle
+import com.tradeadvise.app.ui.theme.ProfitGreen
+import com.tradeadvise.app.ui.theme.WarningAmber
+import com.tradeadvise.app.ui.util.Formatters
+
+@Composable
+fun WatchlistRoute(
+    onRunChecklist: (DailySuggestion) -> Unit,
+    viewModel: WatchlistViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    WatchlistScreen(
+        state = state,
+        onMarketSelected = viewModel::onMarketSelected,
+        onShariahOnlyToggled = viewModel::onShariahOnlyToggled,
+        onDividendOnlyToggled = viewModel::onDividendOnlyToggled,
+        onAgmOnlyToggled = viewModel::onAgmOnlyToggled,
+        onClearFilters = viewModel::clearAttributeFilters,
+        onRefresh = viewModel::refresh,
+        onErrorShown = viewModel::onErrorShown,
+        onRunChecklist = onRunChecklist,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WatchlistScreen(
+    state: WatchlistUiState,
+    onMarketSelected: (MarketFilter) -> Unit,
+    onShariahOnlyToggled: () -> Unit,
+    onDividendOnlyToggled: () -> Unit,
+    onAgmOnlyToggled: () -> Unit,
+    onClearFilters: () -> Unit,
+    onRefresh: () -> Unit,
+    onErrorShown: () -> Unit,
+    onRunChecklist: (DailySuggestion) -> Unit,
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(state.errorMessage) {
+        state.errorMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            onErrorShown()
+        }
+    }
+
+    val pullState = rememberPullToRefreshState()
+    if (pullState.isRefreshing) {
+        LaunchedEffect(Unit) { onRefresh() }
+    }
+    LaunchedEffect(state.isRefreshing) {
+        if (state.isRefreshing) pullState.startRefresh() else pullState.endRefresh()
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Daily Watchlist")
+                        val subtitle = buildString {
+                            state.generatedDate?.let { append("Setups for ${Formatters.isoDate(it)}") }
+                            state.lastFetchedAt?.let { append(" · updated ${Formatters.time(it)}") }
+                        }
+                        if (subtitle.isNotEmpty()) {
+                            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                },
+                actions = {
+                    if (state.isRefreshing) {
+                        CircularProgressIndicator(Modifier.size(20.dp).padding(end = 4.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(12.dp))
+                    } else {
+                        IconButton(onClick = onRefresh) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh suggestions")
+                        }
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Box(
+            Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .nestedScroll(pullState.nestedScrollConnection),
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "filters") {
+                    FilterSection(
+                        filters = state.filters,
+                        shown = state.suggestions.size,
+                        total = state.totalCount,
+                        onMarketSelected = onMarketSelected,
+                        onShariahOnlyToggled = onShariahOnlyToggled,
+                        onDividendOnlyToggled = onDividendOnlyToggled,
+                        onAgmOnlyToggled = onAgmOnlyToggled,
+                    )
+                }
+                if (!state.isLoading && state.suggestions.isEmpty()) {
+                    item(key = "empty") {
+                        EmptyWatchlist(
+                            hasFilters = state.filters.hasAttributeFilter,
+                            onClearFilters = onClearFilters,
+                            onRefresh = onRefresh,
+                        )
+                    }
+                }
+                items(state.suggestions, key = { it.id }) { suggestion ->
+                    SuggestionCard(suggestion = suggestion, onRunChecklist = { onRunChecklist(suggestion) })
+                }
+                item(key = "disclaimer") {
+                    Text(
+                        "Illustrative setups for educational use, not investment advice. Shariah status can change at each " +
+                            "review. Verify against the latest SC SAC list (Bursa) or your chosen screening methodology.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            PullToRefreshContainer(state = pullState, modifier = Modifier.align(Alignment.TopCenter))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterSection(
+    filters: WatchlistFilters,
+    shown: Int,
+    total: Int,
+    onMarketSelected: (MarketFilter) -> Unit,
+    onShariahOnlyToggled: () -> Unit,
+    onDividendOnlyToggled: () -> Unit,
+    onAgmOnlyToggled: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MarketFilter.entries.forEach { market ->
+                FilterChip(
+                    selected = filters.market == market,
+                    onClick = { onMarketSelected(market) },
+                    label = { Text(market.label) },
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AttributeChip("Shariah Only", filters.shariahOnly, onShariahOnlyToggled)
+            AttributeChip("Dividend Stocks", filters.dividendOnly, onDividendOnlyToggled)
+            AttributeChip("AGM Announced", filters.agmOnly, onAgmOnlyToggled)
+        }
+        Text(
+            "Showing $shown of $total setups",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun AttributeChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        leadingIcon = if (selected) {
+            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+        } else null,
+    )
+}
+
+@Composable
+fun SuggestionCard(suggestion: DailySuggestion, onRunChecklist: () -> Unit) {
+    val ac = suggestion.assetClass
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(suggestion.symbol, style = MaterialTheme.typography.titleLarge)
+                    Text(suggestion.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    AssetClassBadge(ac)
+                    Spacer(Modifier.height(4.dp))
+                    Text(Formatters.price(suggestion.referencePrice, ac), style = NumericStyle)
+                }
+            }
+
+            AssetMetaBadges(
+                assetClass = ac,
+                shariahStatus = suggestion.shariahStatus,
+                shariahBasis = suggestion.shariahBasis,
+                paysDividend = suggestion.paysDividend,
+                dividendYieldPercent = suggestion.dividendYieldPercent,
+                exDividendDate = suggestion.exDividendDate,
+                hasAgm = suggestion.hasAgm,
+                agmDate = suggestion.agmDate,
+                agmStatus = suggestion.agmStatus,
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            Text(
+                "${suggestion.setupType} · ${suggestion.timeframe}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                LevelCell("Support", Formatters.price(suggestion.keySupport, ac), ProfitGreen, Modifier.weight(1f))
+                LevelCell("Resistance", Formatters.price(suggestion.keyResistance, ac), LossRed, Modifier.weight(1f))
+            }
+            Text(suggestion.catalystNote, style = MaterialTheme.typography.bodyMedium)
+            if (suggestion.riskWarning.isNotBlank()) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(suggestion.riskWarning, style = MaterialTheme.typography.bodySmall, color = WarningAmber)
+                }
+            }
+            Button(onClick = onRunChecklist, modifier = Modifier.fillMaxWidth()) {
+                Text("Run Pre-Trade Checklist")
+            }
+        }
+    }
+}
+
+@Composable
+private fun LevelCell(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = NumericStyle, color = color)
+    }
+}
+
+@Composable
+private fun EmptyWatchlist(hasFilters: Boolean, onClearFilters: () -> Unit, onRefresh: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            if (hasFilters) "No setups match these filters." else "No suggestions cached yet.",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (hasFilters) {
+            TextButton(onClick = onClearFilters) { Text("Clear attribute filters") }
+        } else {
+            Button(onClick = onRefresh) { Text("Refresh Suggestions") }
+        }
+    }
+}

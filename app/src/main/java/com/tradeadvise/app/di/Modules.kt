@@ -1,0 +1,128 @@
+package com.tradeadvise.app.di
+
+import android.content.Context
+import androidx.room.Room
+import com.tradeadvise.app.BuildConfig
+import com.tradeadvise.app.data.local.AppDatabase
+import com.tradeadvise.app.data.local.SeedDatabaseCallback
+import com.tradeadvise.app.data.local.dao.ChecklistRuleDao
+import com.tradeadvise.app.data.local.dao.DailySuggestionDao
+import com.tradeadvise.app.data.local.dao.TradePlanSessionDao
+import com.tradeadvise.app.data.remote.MockWatchlistDataSource
+import com.tradeadvise.app.data.remote.RetrofitWatchlistDataSource
+import com.tradeadvise.app.data.remote.WatchlistApi
+import com.tradeadvise.app.data.remote.WatchlistRemoteDataSource
+import com.tradeadvise.app.data.repository.ChecklistRepositoryImpl
+import com.tradeadvise.app.data.repository.TradePlanRepositoryImpl
+import com.tradeadvise.app.data.repository.WatchlistRepositoryImpl
+import com.tradeadvise.app.domain.repository.ChecklistRepository
+import com.tradeadvise.app.domain.repository.TradePlanRepository
+import com.tradeadvise.app.domain.repository.WatchlistRepository
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.time.Clock
+import java.util.concurrent.TimeUnit
+import javax.inject.Provider
+import javax.inject.Qualifier
+import javax.inject.Singleton
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class IoDispatcher
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class ApplicationScope
+
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+    @Provides @Singleton
+    fun provideClock(): Clock = Clock.systemDefaultZone()
+
+    @Provides @IoDispatcher
+    fun provideIoDispatcher(): CoroutineDispatcher = Dispatchers.IO
+
+    @Provides @Singleton @ApplicationScope
+    fun provideApplicationScope(@IoDispatcher io: CoroutineDispatcher): CoroutineScope =
+        CoroutineScope(SupervisorJob() + io)
+
+    @Provides @Singleton
+    fun provideJson(): Json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DatabaseModule {
+    @Provides @Singleton
+    fun provideDatabase(
+        @ApplicationContext context: Context,
+        ruleDao: Provider<ChecklistRuleDao>,
+        suggestionDao: Provider<DailySuggestionDao>,
+        @ApplicationScope scope: CoroutineScope,
+        clock: Clock,
+    ): AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME)
+        .addCallback(SeedDatabaseCallback(ruleDao, suggestionDao, scope, clock))
+        .build()
+
+    @Provides fun provideChecklistRuleDao(db: AppDatabase): ChecklistRuleDao = db.checklistRuleDao()
+    @Provides fun provideDailySuggestionDao(db: AppDatabase): DailySuggestionDao = db.dailySuggestionDao()
+    @Provides fun provideTradePlanSessionDao(db: AppDatabase): TradePlanSessionDao = db.tradePlanSessionDao()
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object NetworkModule {
+    @Provides @Singleton
+    fun provideOkHttp(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .addInterceptor(
+            HttpLoggingInterceptor().apply {
+                level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
+            },
+        )
+        .build()
+
+    @Provides @Singleton
+    fun provideRetrofit(client: OkHttpClient, json: Json): Retrofit = Retrofit.Builder()
+        .baseUrl(BuildConfig.WATCHLIST_BASE_URL)
+        .client(client)
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .build()
+
+    @Provides @Singleton
+    fun provideWatchlistApi(retrofit: Retrofit): WatchlistApi = retrofit.create(WatchlistApi::class.java)
+
+    /** Flip BuildConfig.USE_MOCK_WATCHLIST to switch to the live API with no other code changes. */
+    @Provides @Singleton
+    fun provideWatchlistRemoteDataSource(
+        mock: Provider<MockWatchlistDataSource>,
+        live: Provider<RetrofitWatchlistDataSource>,
+    ): WatchlistRemoteDataSource = if (BuildConfig.USE_MOCK_WATCHLIST) mock.get() else live.get()
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class RepositoryModule {
+    @Binds abstract fun bindWatchlistRepository(impl: WatchlistRepositoryImpl): WatchlistRepository
+    @Binds abstract fun bindChecklistRepository(impl: ChecklistRepositoryImpl): ChecklistRepository
+    @Binds abstract fun bindTradePlanRepository(impl: TradePlanRepositoryImpl): TradePlanRepository
+}

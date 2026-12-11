@@ -1,0 +1,76 @@
+package com.tradeadvise.app.data.local.entity
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import com.tradeadvise.app.domain.model.AssetClass
+import com.tradeadvise.app.domain.model.RuleCategory
+import com.tradeadvise.app.domain.model.ShariahStatus
+import com.tradeadvise.app.domain.model.TradeStatus
+
+// Enum columns use Room's built-in enum <-> TEXT (enum name) adapter.
+
+@Entity(tableName = "checklist_rules", indices = [Index("assetClass"), Index("category")])
+data class ChecklistRuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val assetClass: AssetClass?,
+    val category: RuleCategory,
+    val title: String,
+    val description: String,
+    val isMandatory: Boolean,
+    val orderIndex: Int,
+    val isDefault: Boolean = false,
+)
+
+@Entity(tableName = "trade_plan_sessions", indices = [Index("createdAt"), Index("status")])
+data class TradePlanSessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val symbol: String,
+    val assetClass: AssetClass,
+    val shariahStatus: ShariahStatus,
+    val shariahBasis: String?,
+    val paysDividend: Boolean,
+    val dividendYieldPercent: Double?,
+    val exDividendDate: String?,
+    val hasUpcomingAgm: Boolean,
+    val agmDate: String?,
+    val accountCapital: Double,
+    val riskPercentage: Double = 1.0,
+    val riskAmount: Double,
+    val entryPrice: Double,
+    val stopLossPrice: Double,
+    val takeProfitPrice: Double,
+    val calculatedPositionSize: Double,
+    val calculatedRiskRewardRatio: Double,
+    val passedAllMandatoryChecks: Boolean,
+    val status: TradeStatus,
+    val notes: String,
+    /** JSON array of ChecklistSnapshotItem. */
+    val checklistSnapshotJson: String,
+    val createdAt: Long,
+)
+
+@Entity(tableName = "daily_suggestions", indices = [Index("assetClass"), Index("generatedDate")])
+data class DailySuggestionEntity(
+    @PrimaryKey val id: String,
+    val symbol: String,
+    val name: String,
+    val assetClass: AssetClass,
+    val shariahStatus: ShariahStatus,
+    val shariahBasis: String,
+    val paysDividend: Boolean?,
+    val dividendYieldPercent: Double?,
+    val exDividendDate: String?,
+    val hasAgm: Boolean?,
+    val agmDate: String?,
+    val agmStatus: String?,
+    val setupType: String,
+    val timeframe: String,
+    val referencePrice: Double,
+    val keySupport: Double,
+    val keyResistance: Double,
+    val catalystNote: String,
+    val riskWarning: String,
+    val generatedDate: String,
+    val fetchedAt: Long,
+)
