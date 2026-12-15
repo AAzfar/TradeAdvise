@@ -19,6 +19,8 @@ data class GateInput(
     val rules: List<ChecklistRule>,
     val checkedRuleIds: Set<Long>,
     val today: LocalDate,
+    /** Extra non-blocking warning, e.g. crypto not available on a Malaysian exchange. */
+    val availabilityWarning: String? = null,
 )
 
 data class GateResult(
@@ -119,6 +121,7 @@ object TradeGatekeeper {
             ShariahStatus.UNVERIFIED -> warnings += "Shariah status is unverified. Check it against the latest screening list."
             ShariahStatus.SHARIAH_COMPLIANT -> Unit
         }
+        input.availabilityWarning?.let { warnings += it }
         if (input.assetClass.isStock) {
             daysUntil(input.exDividendDate, input.today)?.let { d ->
                 if (d in 0..EX_DIVIDEND_WARNING_DAYS) {

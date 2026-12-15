@@ -11,9 +11,17 @@ interface WatchlistRepository {
     /** Offline-first: always emits the cached suggestions from Room. */
     fun observeSuggestions(): Flow<List<DailySuggestion>>
 
-    /** Fetches today's suggestions from the remote source and replaces the cache. Returns the item count. */
-    suspend fun refresh(): Int
+    /**
+     * Fetches today's suggestions and updates the cache. Markets that fail keep their cached rows
+     * and are reported in [RefreshResult.warnings]; throws only if nothing could be updated.
+     */
+    suspend fun refresh(): RefreshResult
+
+    /** Refreshes only if the cache is empty, is the first-launch seed, or is older than [maxAgeMillis]; null if it didn't. */
+    suspend fun refreshIfStale(maxAgeMillis: Long): RefreshResult?
 }
+
+data class RefreshResult(val count: Int, val warnings: List<String> = emptyList())
 
 interface ChecklistRepository {
     /** Universal rules plus the rules specific to [assetClass], in display order. */

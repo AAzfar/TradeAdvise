@@ -8,7 +8,13 @@ import com.tradeadvise.app.data.local.SeedDatabaseCallback
 import com.tradeadvise.app.data.local.dao.ChecklistRuleDao
 import com.tradeadvise.app.data.local.dao.DailySuggestionDao
 import com.tradeadvise.app.data.local.dao.TradePlanSessionDao
+import com.tradeadvise.app.data.remote.LiveWatchlistDataSource
 import com.tradeadvise.app.data.remote.MockWatchlistDataSource
+import com.tradeadvise.app.data.remote.crypto.BinanceMarketApi
+import com.tradeadvise.app.data.remote.crypto.BitgetMarketApi
+import com.tradeadvise.app.data.remote.stocks.FmpApi
+import com.tradeadvise.app.data.remote.stocks.StockFeedApi
+import com.tradeadvise.app.data.remote.stocks.FmpApiKeyInterceptor
 import com.tradeadvise.app.data.remote.RetrofitWatchlistDataSource
 import com.tradeadvise.app.data.remote.WatchlistApi
 import com.tradeadvise.app.data.remote.WatchlistRemoteDataSource
@@ -80,6 +86,7 @@ object DatabaseModule {
         clock: Clock,
     ): AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME)
         .addCallback(SeedDatabaseCallback(ruleDao, suggestionDao, scope, clock))
+        .addMigrations(AppDatabase.MIGRATION_1_2)
         .build()
 
     @Provides fun provideChecklistRuleDao(db: AppDatabase): ChecklistRuleDao = db.checklistRuleDao()
@@ -99,6 +106,8 @@ object NetworkModule {
                 level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
             },
         )
+        // After logging, so the API key is added past the point where URLs are logged.
+        .addInterceptor(FmpApiKeyInterceptor(BuildConfig.FMP_API_KEY))
         .build()
 
     @Provides @Singleton
@@ -111,12 +120,35 @@ object NetworkModule {
     @Provides @Singleton
     fun provideWatchlistApi(retrofit: Retrofit): WatchlistApi = retrofit.create(WatchlistApi::class.java)
 
-    /** Flip BuildConfig.USE_MOCK_WATCHLIST to switch to the live API with no other code changes. */
+    /** Exchange calls pass an absolute @Url, so they share this Retrofit instance regardless of base URL. */
+    @Provides @Singleton
+    fun provideBinanceMarketApi(retrofit: Retrofit): BinanceMarketApi = retrofit.create(BinanceMarketApi::class.java)
+
+    @Provides @Singleton
+    fun provideBitgetMarketApi(retrofit: Retrofit): BitgetMarketApi = retrofit.create(BitgetMarketApi::class.java)
+
+    @Provides @Singleton
+    fun provideFmpApi(retrofit: Retrofit): FmpApi = retrofit.create(FmpApi::class.java)
+
+    @Provides @Singleton
+    fun provideStockFeedApi(retrofit: Retrofit): StockFeedApi = retrofit.create(StockFeedApi::class.java)
+
+    /**
+     * - USE_MOCK_WATCHLIST = false: everything comes from your own backend (WatchlistApi).
+     * - else USE_LIVE_DATA = true: live crypto (Binance / Bitget); Bursa + US from the daily stock
+     *   feed if stocks.feedUrl is set, else US from FMP if fmp.apiKey is set; sample data otherwise.
+     * - else: all sample data (fully offline).
+     */
     @Provides @Singleton
     fun provideWatchlistRemoteDataSource(
         mock: Provider<MockWatchlistDataSource>,
-        live: Provider<RetrofitWatchlistDataSource>,
-    ): WatchlistRemoteDataSource = if (BuildConfig.USE_MOCK_WATCHLIST) mock.get() else live.get()
+        backend: Provider<RetrofitWatchlistDataSource>,
+        liveData: Provider<LiveWatchlistDataSource>,
+    ): WatchlistRemoteDataSource = when {
+        !BuildConfig.USE_MOCK_WATCHLIST -> backend.get()
+        BuildConfig.USE_LIVE_DATA -> liveData.get()
+        else -> mock.get()
+    }
 }
 
 @Module

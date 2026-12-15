@@ -1,6 +1,8 @@
 package com.tradeadvise.app.ui.util
 
 import com.tradeadvise.app.domain.model.AssetClass
+import java.math.BigDecimal
+import java.math.MathContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -26,6 +28,11 @@ object Formatters {
 
     fun price(value: Double?, assetClass: AssetClass): String {
         if (value == null) return "—"
+        if (assetClass == AssetClass.CRYPTO && value != 0.0 && abs(value) < 1.0) {
+            // Micro-priced tokens (e.g. HTX ≈ 0.0000013) need significant figures, not fixed decimals.
+            val sig = BigDecimal.valueOf(value).round(MathContext(CRYPTO_SIG_FIGS)).stripTrailingZeros().toPlainString()
+            return "${assetClass.currencySymbol}$sig"
+        }
         val decimals = priceDecimals(value, assetClass)
         return "${assetClass.currencySymbol}${String.format(Locale.US, "%,.${decimals}f", value)}"
     }
@@ -52,8 +59,10 @@ object Formatters {
     fun percent(value: Double?, decimals: Int = 2): String =
         value?.let { "${String.format(Locale.US, "%.${decimals}f", it)}%" } ?: "—"
 
-    /** Plain decimal for pre-filling editable fields (no grouping separators). */
-    fun plain(value: Double): String = trim(String.format(Locale.US, "%.8f", value))
+    /** Plain decimal for pre-filling editable fields: full precision, no exponent, no grouping. */
+    fun plain(value: Double): String = BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+
+    private const val CRYPTO_SIG_FIGS = 4
 
     private fun priceDecimals(value: Double, assetClass: AssetClass): Int = when (assetClass) {
         AssetClass.MY_STOCK -> if (abs(value) < 1.0) 3 else 2

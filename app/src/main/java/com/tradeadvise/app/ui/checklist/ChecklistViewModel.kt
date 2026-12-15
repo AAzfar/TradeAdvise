@@ -51,13 +51,18 @@ data class AssetContext(
     val paysDividend: Boolean = false,
     val dividendYieldPercent: Double? = null,
     val exDividendDate: String? = null,
-    val hasAgm: Boolean = false,
+    /** null = unknown (provider has no AGM data). */
+    val hasAgm: Boolean? = null,
     val agmDate: String? = null,
     val agmStatus: String? = null,
     val referencePrice: Double? = null,
     val keySupport: Double? = null,
     val keyResistance: Double? = null,
     val setupLabel: String? = null,
+    /** Crypto only: Malaysian exchange listing it. Meaningful only when [venueKnown]. */
+    val malaysiaVenue: String? = null,
+    /** True when the suggestion told us where (or whether) the coin trades in Malaysia. */
+    val venueKnown: Boolean = false,
 )
 
 data class TradeForm(
@@ -177,7 +182,7 @@ class ChecklistViewModel @Inject constructor(
                 asset = f.asset.copy(
                     assetClass = assetClass,
                     paysDividend = if (assetClass.isStock) f.asset.paysDividend else false,
-                    hasAgm = if (assetClass.isStock) f.asset.hasAgm else false,
+                    hasAgm = if (assetClass.isStock) f.asset.hasAgm else null,
                 ),
             )
         }
@@ -197,7 +202,7 @@ class ChecklistViewModel @Inject constructor(
 
     fun onHasAgmToggle() {
         if (!isManualEntry) return
-        form.update { it.copy(asset = it.asset.copy(hasAgm = !it.asset.hasAgm)) }
+        form.update { it.copy(asset = it.asset.copy(hasAgm = it.asset.hasAgm != true)) }
     }
 
     // Checklist
@@ -266,6 +271,7 @@ class ChecklistViewModel @Inject constructor(
                 rules = rules,
                 checkedRuleIds = validChecked,
                 today = LocalDate.now(clock),
+                availabilityWarning = f.asset.availabilityWarning(),
             ),
         )
         val sections = rules
@@ -295,7 +301,7 @@ private fun ChecklistUiState.toSession(status: TradeStatus, now: Long): TradePla
         paysDividend = a.assetClass.isStock && a.paysDividend,
         dividendYieldPercent = if (a.assetClass.isStock) a.dividendYieldPercent else null,
         exDividendDate = if (a.assetClass.isStock) a.exDividendDate else null,
-        hasUpcomingAgm = a.assetClass.isStock && a.hasAgm && a.agmStatus?.contains("completed", ignoreCase = true) != true,
+        hasUpcomingAgm = a.assetClass.isStock && a.hasAgm == true && a.agmStatus?.contains("completed", ignoreCase = true) != true,
         agmDate = if (a.assetClass.isStock) a.agmDate else null,
         accountCapital = inputs.accountCapital ?: 0.0,
         riskPercentage = inputs.riskPercent,
@@ -315,6 +321,11 @@ private fun ChecklistUiState.toSession(status: TradeStatus, now: Long): TradePla
     )
 }
 
+private fun AssetContext.availabilityWarning(): String? =
+    if (assetClass == AssetClass.CRYPTO && venueKnown && malaysiaVenue == null) {
+        "$symbol isn't listed on Luno Malaysia. Check that an SC-registered exchange lists it before trading."
+    } else null
+
 private fun SavedStateHandle.toAssetContext(): AssetContext {
     fun str(key: String): String? = get<String>(key)?.takeIf { it.isNotBlank() }
     val assetClass = str(Args.ARG_ASSET_CLASS)?.let { runCatching { AssetClass.valueOf(it) }.getOrNull() } ?: AssetClass.MY_STOCK
@@ -328,13 +339,15 @@ private fun SavedStateHandle.toAssetContext(): AssetContext {
         paysDividend = str(Args.ARG_PAYS_DIVIDEND) == "true",
         dividendYieldPercent = str(Args.ARG_DIVIDEND_YIELD)?.toDoubleOrNull(),
         exDividendDate = str(Args.ARG_EX_DIVIDEND),
-        hasAgm = str(Args.ARG_HAS_AGM) == "true",
+        hasAgm = str(Args.ARG_HAS_AGM)?.toBooleanStrictOrNull(),
         agmDate = str(Args.ARG_AGM_DATE),
         agmStatus = str(Args.ARG_AGM_STATUS),
         referencePrice = str(Args.ARG_PRICE)?.toDoubleOrNull(),
         keySupport = str(Args.ARG_SUPPORT)?.toDoubleOrNull(),
         keyResistance = str(Args.ARG_RESISTANCE)?.toDoubleOrNull(),
         setupLabel = str(Args.ARG_SETUP),
+        malaysiaVenue = str(Args.ARG_MY_VENUE)?.takeIf { it != Args.VENUE_NONE },
+        venueKnown = str(Args.ARG_MY_VENUE) != null,
     )
 }
 

@@ -73,4 +73,8 @@ data class DailySuggestionEntity(
     val riskWarning: String,
     val generatedDate: String,
     val fetchedAt: Long,
+    /** Live data provider (e.g. "Binance"); null = sample data. Added in DB version 2. */
+    val dataSource: String? = null,
+    /** Crypto only: Malaysian exchange listing it; null = not listed. Added in DB version 2. */
+    val malaysiaVenue: String? = null,
 )

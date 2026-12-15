@@ -231,7 +231,7 @@ private fun AssetSummaryBanner(state: ChecklistUiState, actions: ChecklistAction
                 Text("Corporate events", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = a.paysDividend, onClick = actions.onPaysDividendToggle, label = { Text("Pays dividend") })
-                    FilterChip(selected = a.hasAgm, onClick = actions.onHasAgmToggle, label = { Text("AGM upcoming") })
+                    FilterChip(selected = a.hasAgm == true, onClick = actions.onHasAgmToggle, label = { Text("AGM upcoming") })
                 }
             }
         } else {
@@ -255,6 +255,8 @@ private fun AssetSummaryBanner(state: ChecklistUiState, actions: ChecklistAction
             hasAgm = a.hasAgm,
             agmDate = a.agmDate,
             agmStatus = a.agmStatus,
+            showMalaysiaVenue = a.venueKnown,
+            malaysiaVenue = a.malaysiaVenue,
         )
 
         if (a.keySupport != null || a.keyResistance != null) {

@@ -1,8 +1,15 @@
 package com.tradeadvise.app.data.remote
 
+import com.tradeadvise.app.data.remote.crypto.CryptoSuggestionSource
 import com.tradeadvise.app.data.remote.mock.SampleMarketData
+import com.tradeadvise.app.data.remote.stocks.FmpUsStockSuggestionSource
+import com.tradeadvise.app.data.remote.stocks.StockFeedParser
+import com.tradeadvise.app.data.remote.stocks.StockFeedSource
 import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.ShariahStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import retrofit2.http.GET
@@ -21,6 +28,7 @@ data class DailySuggestionDto(
     val paysDividend: Boolean? = null,
     val dividendYieldPercent: Double? = null,
     val exDividendDate: String? = null,
+    /** Stocks: true/false when known, null when the provider has no AGM data. */
     val hasAgm: Boolean? = null,
     val agmDate: String? = null,
     val agmStatus: String? = null,
@@ -32,6 +40,19 @@ data class DailySuggestionDto(
     val catalystNote: String,
     val riskWarning: String,
     val generatedDate: String,
+    /** Provider of live data (e.g. "Binance", "FMP"); null means illustrative sample data. */
+    val dataSource: String? = null,
+    /** Crypto only: SC-registered Malaysian exchange listing it (e.g. "Luno MY"); null = not listed there. */
+    val malaysiaVenue: String? = null,
+)
+
+/**
+ * Result of one fetch. Markets fail independently: the repository keeps the cached rows of any
+ * market listed in [failures] or skipped, and replaces the rest.
+ */
+data class WatchlistFetch(
+    val suggestions: List<DailySuggestionDto>,
+    val failures: Map<AssetClass, String> = emptyMap(),
 )
 
 /** Retrofit contract for a live watchlist backend. */
@@ -40,23 +61,96 @@ interface WatchlistApi {
     suspend fun getDailySuggestions(@Query("date") isoDate: String): List<DailySuggestionDto>
 }
 
-/** Seam between the repository and wherever suggestions come from (mock or live API). */
+/** Seam between the repository and wherever suggestions come from (mock, exchanges or a backend). */
 interface WatchlistRemoteDataSource {
-    suspend fun fetchDailySuggestions(date: LocalDate): List<DailySuggestionDto>
+    /**
+     * Markets on a tight daily API quota. The repository skips them once they hold live data
+     * generated today, so repeated refreshes only re-fetch the other markets.
+     */
+    val oncePerDay: Set<AssetClass> get() = emptySet()
+
+    suspend fun fetch(date: LocalDate, skip: Set<AssetClass> = emptySet()): WatchlistFetch
 }
 
 class RetrofitWatchlistDataSource @Inject constructor(
     private val api: WatchlistApi,
 ) : WatchlistRemoteDataSource {
-    override suspend fun fetchDailySuggestions(date: LocalDate): List<DailySuggestionDto> =
-        api.getDailySuggestions(date.toString())
+    override suspend fun fetch(date: LocalDate, skip: Set<AssetClass>): WatchlistFetch =
+        WatchlistFetch(api.getDailySuggestions(date.toString()).filter { it.assetClass !in skip })
+}
+
+/**
+ * Live data where a provider exists:
+ * - Crypto: Binance / Bitget daily candles, fetched on the phone.
+ * - Bursa + US stocks: the daily stock feed (one JSON file) when a feed URL is configured.
+ *   Otherwise US from FMP if an API key is set, and sample data for the rest.
+ */
+class LiveWatchlistDataSource @Inject constructor(
+    private val crypto: CryptoSuggestionSource,
+    private val stockFeed: StockFeedSource,
+    private val usStocks: FmpUsStockSuggestionSource,
+) : WatchlistRemoteDataSource {
+
+    /** Only the FMP route has a tight daily quota; the feed is one cheap request. */
+    override val oncePerDay: Set<AssetClass>
+        get() = if (!stockFeed.isConfigured && usStocks.isConfigured) setOf(AssetClass.US_STOCK) else emptySet()
+
+    override suspend fun fetch(date: LocalDate, skip: Set<AssetClass>): WatchlistFetch = coroutineScope {
+        val sample = SampleMarketData.suggestions(date)
+        val stockMarkets = StockFeedParser.MARKETS.filter { it !in skip }
+        val cryptoJob = async { if (AssetClass.CRYPTO in skip) null else capture { crypto.fetchSuggestions(date) } }
+        val stocksJob = async { stocks(stockMarkets, date, sample) }
+
+        val suggestions = mutableListOf<DailySuggestionDto>()
+        val failures = mutableMapOf<AssetClass, String>()
+        cryptoJob.await()
+            ?.onSuccess { suggestions += it }
+            ?.onFailure { failures[AssetClass.CRYPTO] = it.message ?: "unknown error" }
+        stocksJob.await().forEach { (market, result) ->
+            result.onSuccess { suggestions += it }.onFailure { failures[market] = it.message ?: "unknown error" }
+        }
+        WatchlistFetch(suggestions, failures)
+    }
+
+    private suspend fun stocks(
+        markets: List<AssetClass>,
+        date: LocalDate,
+        sample: List<DailySuggestionDto>,
+    ): Map<AssetClass, Result<List<DailySuggestionDto>>> {
+        if (markets.isEmpty()) return emptyMap()
+        fun sampleOf(market: AssetClass) = Result.success(sample.filter { it.assetClass == market })
+
+        if (stockFeed.isConfigured) {
+            val feed = capture { stockFeed.fetch() }
+            return markets.associateWith { market ->
+                feed.fold(
+                    onSuccess = { r ->
+                        r.suggestions[market]?.let { Result.success(it) }
+                            ?: Result.failure(IllegalStateException(r.failures[market] ?: "not in the stock feed"))
+                    },
+                    onFailure = { Result.failure(it) },
+                )
+            }
+        }
+        return markets.associateWith { market ->
+            if (market == AssetClass.US_STOCK && usStocks.isConfigured) capture { usStocks.fetchSuggestions(date) } else sampleOf(market)
+        }
+    }
+
+    private suspend fun <T> capture(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
 }
 
 /** Offline stub that simulates network latency and returns realistic sample setups. */
 class MockWatchlistDataSource @Inject constructor() : WatchlistRemoteDataSource {
-    override suspend fun fetchDailySuggestions(date: LocalDate): List<DailySuggestionDto> {
+    override suspend fun fetch(date: LocalDate, skip: Set<AssetClass>): WatchlistFetch {
         delay(SIMULATED_LATENCY_MS)
-        return SampleMarketData.suggestions(date)
+        return WatchlistFetch(SampleMarketData.suggestions(date).filter { it.assetClass !in skip })
     }
 
     private companion object {

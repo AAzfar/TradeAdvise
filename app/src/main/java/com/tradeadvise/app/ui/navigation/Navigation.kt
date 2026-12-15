@@ -58,11 +58,14 @@ object ChecklistDestination {
     const val ARG_SUPPORT = "support"
     const val ARG_RESISTANCE = "resistance"
     const val ARG_SETUP = "setup"
+    const val ARG_MY_VENUE = "myVenue"
+    /** Sent for crypto that is known not to be listed on a Malaysian exchange. */
+    const val VENUE_NONE = "none"
 
     private val allArgs = listOf(
         ARG_SYMBOL, ARG_NAME, ARG_ASSET_CLASS, ARG_SHARIAH, ARG_SHARIAH_BASIS, ARG_PAYS_DIVIDEND,
         ARG_DIVIDEND_YIELD, ARG_EX_DIVIDEND, ARG_HAS_AGM, ARG_AGM_DATE, ARG_AGM_STATUS,
-        ARG_PRICE, ARG_SUPPORT, ARG_RESISTANCE, ARG_SETUP,
+        ARG_PRICE, ARG_SUPPORT, ARG_RESISTANCE, ARG_SETUP, ARG_MY_VENUE,
     )
 
     val route: String = BASE + allArgs.joinToString(separator = "&", prefix = "?") { "$it={$it}" }
@@ -94,6 +97,7 @@ object ChecklistDestination {
             ARG_SUPPORT to Formatters.plain(s.keySupport),
             ARG_RESISTANCE to Formatters.plain(s.keyResistance),
             ARG_SETUP to "${s.setupType} · ${s.timeframe}",
+            ARG_MY_VENUE to if (s.assetClass.isStock) null else (s.malaysiaVenue ?: VENUE_NONE),
         )
         return BASE + values.entries
             .filter { it.value != null }

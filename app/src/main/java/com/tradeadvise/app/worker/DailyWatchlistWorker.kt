@@ -30,9 +30,10 @@ class DailyWatchlistWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = try {
-        val count = repository.refresh()
-        Log.i(TAG, "Daily watchlist refreshed with $count suggestions")
-        Result.success(workDataOf(KEY_COUNT to count))
+        val result = repository.refresh()
+        Log.i(TAG, "Daily watchlist refreshed with ${result.count} suggestions")
+        result.warnings.forEach { Log.w(TAG, it) }
+        Result.success(workDataOf(KEY_COUNT to result.count))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

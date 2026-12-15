@@ -1,0 +1,8 @@
+# SC Malaysia Shariah Advisory Council list of Shariah-compliant securities.
+# Source: https://www.sc.com.my/development/icm/shariah-compliant-securities (updated May and November).
+# One counter per row. Fill `code` (Bursa stock code, e.g. 5347) when you have it, otherwise `name`
+# (matched against Yahoo's company names, ignoring Bhd/Berhad/Holdings/(M) and punctuation).
+# Set the as_of line below to the list's edition. While this file has no rows, the feed falls back to
+# a business-activity screen and marks Bursa counters UNVERIFIED.
+# as_of: none
+code,name

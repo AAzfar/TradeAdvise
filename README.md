@@ -2,7 +2,7 @@
 
 An Android app that enforces trading discipline for **Bursa Malaysia stocks, US stocks and crypto**. You can't log a trade plan until it passes a mandatory pre-entry checklist and a position-sizing check. Every asset shows its **Shariah-compliance status**, and stocks also show **dividend and AGM labels**.
 
-> **Disclaimer:** For educational and personal-discipline use only. This is not investment advice. The bundled watchlist is illustrative sample data, not live prices, and its Shariah labels are not an official classification. Shariah status can change at each review, so verify it against the latest SC SAC list (Bursa) or your chosen screening method before trading.
+> **Disclaimer:** For educational and personal-discipline use only. This is not investment advice. Crypto and US setups are calculated automatically from live market data (Binance / Bitget, Financial Modeling Prep); Bursa setups are illustrative sample data. Shariah labels are not an official classification. Shariah status can change at each review, so verify it against the latest SC SAC list (Bursa) or your chosen screening method before trading.
 
 ## Features
 
@@ -81,9 +81,133 @@ export JAVA_HOME=/path/to/jdk-17
 
 Or open the project in Android Studio and run the `app` configuration.
 
+## Live crypto data (Binance / Bitget)
+
+Crypto cards are **live by default**. The app tracks **54 coins**:
+- **50 coins available on Luno Malaysia**, an SC-registered exchange. The list is taken from its MYR markets, minus AAVE, which was removed as non-Shariah (interest-based lending).
+- **BGB, HTX, PI and WLD**, which are tracked on request but **are not listed on Luno Malaysia**. Their cards show a "Not on Luno MY" badge, and the pre-trade checklist warns about it.
+
+Two coins on Luno's MYR markets are excluded:
+- **SONIC:** Bitget's `SONICUSDT` is priced about 65% away from Luno's SONIC, so it appears to be a different token with the same ticker.
+- **TON:** neither exchange currently trades `TONUSDT`.
+
+`CryptoSuggestionSource` pulls the last 120 daily candles for each coin. This needs no API key.
+- **Binance** is the source for most coins. It tries `data-api.binance.vision` first and falls back to `api.binance.com`.
+- **Bitget** is the source for coins Binance doesn't list: BGB, HTX, PI, and HNT, whose Binance market is no longer trading.
+
+Each coin was checked against its Luno MYR price so that the same ticker on another exchange isn't a different token. Requests run 6 at a time, which keeps a full refresh well inside both exchanges' public rate limits.
+
+From the **closed** candles, `domain/market/SetupAnalyzer.kt` works out:
+
+- **Support / resistance:** the nearest 3-bar swing low below price and the nearest swing high above it. If there isn't one, it uses the recent range. If price is at its range highs, resistance is projected at 3 × ATR above price, and the card says it is projected.
+- **Setup type**, checked in this order:
+  - Breakout Above Resistance: the last close is above the prior 20-day high
+  - Pullback in Uptrend: price is above the 50-day average and within 1 ATR of the 20-day average
+  - Support Bounce: price is within 1.5 ATR of support after a green day
+  - otherwise Range: No Clear Trigger
+- **Catalyst note / risk warning**, written automatically: 7-day change, yesterday's volume against its 20-day average, position against the 50-day average, and ATR as a % of price.
+
+The coin list, each coin's data provider, Malaysian availability and Shariah status are all in `CryptoAssetCatalog` in `data/remote/crypto/CryptoMarketData.kt`. You maintain it by hand, because no market-data API provides Shariah status. Only BTC and ETH (compliant) have a status set. **Every other coin is marked Unverified** until you screen it.
+
+Each card is marked with its data source (**Live · Binance**, **Live · Bitget**, **Live · FMP**) or **Sample**. The watchlist refreshes itself when opened if its data is more than an hour old or is the first-launch sample data. If no coin can be fetched, the cached list stays and a message is shown. If one coin fails, it is left out; it is never filled in with sample data.
+
+To go fully offline, set `USE_LIVE_DATA` to `false` in `app/build.gradle.kts`. To check every coin against the live APIs by hand:
+
+```bash
+LIVE_CRYPTO=1 ./gradlew testDebugUnitTest --tests '*CryptoLiveSmokeTest*'
+```
+
+## Non-Shariah assets are excluded
+
+Assets confirmed non-Shariah never appear on the watchlist. That covers:
+- the AAVE coin
+- the conventional-bank sample stocks MAYBANK, PBBANK and JPM
+- any US stock in an excluded industry
+
+The repository also drops any row marked Non-Shariah, whatever its source, including data cached before an update. **Unverified** assets still appear, so you can screen them yourself; use the **Shariah Only** filter to see only confirmed-compliant ones. A Non-Shariah symbol typed into a manual trade plan still gets a warning.
+
+## Live US stocks: top 200 (Financial Modeling Prep)
+
+With an FMP API key, the US tab shows the **200 largest US-listed companies by market cap that aren't confirmed non-Shariah**:
+- ETFs and funds are left out.
+- Companies that fail the industry screen below are left out, and the next largest fill their places.
+- Companies with more than one share class appear once (GOOGL or GOOG, not both).
+- The list is rebuilt from FMP's company screener each day.
+
+Each stock gets the same daily-candle setup analysis as crypto, plus:
+- **Dividend:** yield worked out from the last annual dividend and the price.
+- **Ex-dividend date:** the next one, from FMP's dividend calendar.
+- **Next earnings date:** from FMP's earnings calendar. The card warns when earnings fall within 14 days.
+
+FMP has no AGM data, so US cards show **"AGM: no data"**.
+
+**Setup:** get a free key from financialmodelingprep.com and add it to `local.properties`, which is not committed:
+
+```properties
+fmp.apiKey=YOUR_KEY
+```
+
+Then rebuild. Without a key, US cards fall back to sample data. Anything built into an APK can be extracted by whoever has a copy. Keep the key on a free plan, or move FMP calls to a backend before distributing the app.
+
+**Call budget:** a full US refresh costs about 203 calls:
+- 1 screener call
+- 2 calendar calls
+- 1 price-history call for each of the 200 stocks
+
+FMP's free plan is about 250 calls a day; check your plan. US data is therefore fetched **at most once per day**. Later refreshes reuse the cached US list and only update crypto. If FMP fails or the call limit is hit, the US list keeps its last good data and the watchlist shows which market wasn't updated. The other markets still refresh.
+
+**Shariah, using industry only:** companies in conventional banking, insurance, mortgage finance, alcohol, tobacco or gambling are **removed**, based on FMP's industry field. Every remaining company is **Unverified** ("Industry screen OK · ratios unchecked"). The financial-ratio part of a Shariah screen (debt, interest income, cash) is not done.
+
+FMP's documentation couldn't be read while building this, so the client tolerates missing or extra fields. To confirm the real response formats with about 6 calls:
+
+```bash
+FMP_API_KEY=YOUR_KEY ./gradlew testDebugUnitTest --tests '*FmpLiveSmokeTest*'
+```
+
+## Daily stock feed: Bursa + US (GitHub Actions)
+
+The app does not call a stock API for each of hundreds of stocks. A scheduled job builds **one file**, `daily_suggestions.json`, and the app downloads it with a single request per refresh.
+
+**What the job does** (`pipeline/`, run by `.github/workflows/stock-feed.yml`, weekdays at 17:30 and 05:30 MYT):
+1. **Universe.** Bursa: the 200 largest counters by market cap, from Yahoo's screener (one call). US: the S&P 500 list (open dataset), ranked by 50-day average traded value, top 200.
+2. **Shariah filter.** Confirmed non-Shariah counters are removed, so each market ends up with fewer than 200.
+3. **Prices.** 9 months of daily OHLCV and dividends for every remaining stock, downloaded in batches of 100 with `yfinance`.
+4. **Setups.** The same analysis the app uses for crypto, plus a 0–3 score: near support, above the 50-day average, volume surge. Rows are ordered by score. `pipeline/stockfeed/setup_analyzer.py` is a port of `SetupAnalyzer.kt`; change both together.
+5. **Publish.** The JSON is force-pushed to the `feed` branch.
+
+A market that fails is written with its error and no rows. The app then keeps that market's cached rows and shows which market wasn't updated.
+
+**Shariah screening.**
+- **Bursa:** `pipeline/data/bursa_shariah.csv` is meant to hold the SC Malaysia SAC list (updated each May and November). Fill it in from the list on [sc.com.my](https://www.sc.com.my/development/icm/shariah-compliant-securities), one counter per row, by `code` (e.g. `5347`) or by `name`, and set the `# as_of:` line. Once it has rows, the list is authoritative: listed counters are **Shariah-compliant** and all others are removed. While it is empty, a fallback removes conventional banks, insurers, brewers, tobacco and gaming counters, and the rest show as **Unverified**.
+- **US:** an industry screen on the GICS sub-industry, the same as the FMP route. Survivors are **Unverified** (ratios not checked).
+
+**Not in the feed:** upcoming ex-dividend dates and AGM dates. They need per-company announcements, so cards show "AGM: no data". Whether a stock paid a dividend in the last 12 months, and its trailing yield, are included.
+
+**Data source caveat:** Yahoo has no official API, and its terms restrict automated use. The job is low volume (about 7 requests a run, twice a day, from one runner) and is for personal use. If Yahoo blocks GitHub's runners or changes its endpoints, the run fails and the app keeps the last good data. `pipeline/stockfeed/fetch.py` is the only file that would need changing to move to a licensed source.
+
+**Setup.**
+1. Push the repo. Under **Actions**, run **Daily stock feed** once by hand (*Run workflow*).
+2. The app needs to read the file without credentials. In a **public** repo, use the `feed` branch of the same repo. In a **private** repo, publish to a separate public repo: create one, set the repository variable `FEED_REPO` to `owner/name`, and add a secret `FEED_TOKEN` (a fine-grained token with Contents: write on that repo).
+3. Add the URL to `local.properties` and rebuild:
+
+```properties
+stocks.feedUrl=https://raw.githubusercontent.com/OWNER/REPO/feed/daily_suggestions.json
+```
+
+With a feed URL set, it supplies both stock markets and FMP isn't used. Without one, the app behaves as before (FMP for US if a key is set, sample data otherwise).
+
+**Local run and tests:**
+
+```bash
+cd pipeline
+python -m unittest discover -s tests          # offline, no dependencies
+pip install -r requirements.txt
+python build_feed.py --out out/daily_suggestions.json
+```
+
 ## Connecting a live watchlist API
 
-The app uses `MockWatchlistDataSource` by default, which simulates network latency and returns the sample setups. To switch to a real backend, edit `app/build.gradle.kts`:
+To serve every market from your own backend, edit `app/build.gradle.kts`:
 
 ```kotlin
 buildConfigField("String", "WATCHLIST_BASE_URL", "\"https://your-api.example.com/\"")

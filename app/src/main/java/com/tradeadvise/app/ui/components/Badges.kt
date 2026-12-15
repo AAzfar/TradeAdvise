@@ -120,6 +120,15 @@ fun AgmBadge(hasAgm: Boolean, agmDate: String?, agmStatus: String?, modifier: Mo
 }
 
 @Composable
+fun MalaysiaVenueBadge(venue: String?, modifier: Modifier = Modifier) {
+    if (venue != null) {
+        MetaBadge("MY: $venue", AgmBlue, modifier, icon = Icons.Default.Check)
+    } else {
+        MetaBadge("Not on Luno MY", WarningAmber, modifier, icon = Icons.Default.Info)
+    }
+}
+
+@Composable
 fun AssetClassBadge(assetClass: AssetClass, modifier: Modifier = Modifier) {
     MetaBadge(assetClass.label, Brand, modifier)
 }
@@ -153,6 +162,9 @@ fun AssetMetaBadges(
     agmStatus: String?,
     modifier: Modifier = Modifier,
     showAssetClass: Boolean = false,
+    /** Crypto only: show where it trades in Malaysia (null venue = not listed on Luno MY). */
+    showMalaysiaVenue: Boolean = false,
+    malaysiaVenue: String? = null,
 ) {
     FlowRow(
         modifier = modifier,
@@ -161,10 +173,11 @@ fun AssetMetaBadges(
     ) {
         if (showAssetClass) AssetClassBadge(assetClass)
         ShariahBadge(shariahStatus, basis = shariahBasis)
+        if (!assetClass.isStock && showMalaysiaVenue) MalaysiaVenueBadge(malaysiaVenue)
         if (assetClass.isStock) {
             DividendBadge(paysDividend == true, dividendYieldPercent)
             if (paysDividend == true && exDividendDate != null) ExDividendBadge(exDividendDate)
-            AgmBadge(hasAgm == true, agmDate, agmStatus)
+            if (hasAgm == null) MetaBadge("AGM: no data", UnverifiedGrey) else AgmBadge(hasAgm, agmDate, agmStatus)
         }
     }
 }

@@ -69,6 +69,12 @@ abstract class DailySuggestionDao {
     @Query("SELECT COUNT(*) FROM daily_suggestions")
     abstract suspend fun count(): Int
 
+    @Query("SELECT * FROM daily_suggestions")
+    abstract suspend fun getAll(): List<DailySuggestionEntity>
+
+    @Query("SELECT MAX(fetchedAt) FROM daily_suggestions")
+    abstract suspend fun latestFetchedAt(): Long?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertAll(items: List<DailySuggestionEntity>)
 

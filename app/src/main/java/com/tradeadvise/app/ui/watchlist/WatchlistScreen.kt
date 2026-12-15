@@ -53,7 +53,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tradeadvise.app.domain.model.DailySuggestion
 import com.tradeadvise.app.ui.components.AssetClassBadge
 import com.tradeadvise.app.ui.components.AssetMetaBadges
+import com.tradeadvise.app.ui.components.MetaBadge
 import com.tradeadvise.app.ui.theme.LossRed
+import com.tradeadvise.app.ui.theme.UnverifiedGrey
 import com.tradeadvise.app.ui.theme.NumericStyle
 import com.tradeadvise.app.ui.theme.ProfitGreen
 import com.tradeadvise.app.ui.theme.WarningAmber
@@ -173,8 +175,9 @@ fun WatchlistScreen(
                 }
                 item(key = "disclaimer") {
                     Text(
-                        "Illustrative setups for educational use, not investment advice. Shariah status can change at each " +
-                            "review. Verify against the latest SC SAC list (Bursa) or your chosen screening methodology.",
+                        "Not investment advice. Live cards use Binance daily candles; their setup, support and resistance are " +
+                            "calculated automatically. Cards marked Sample use illustrative data. Shariah status can change " +
+                            "at each review. Verify against the latest SC SAC list (Bursa) or your chosen screening methodology.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
@@ -246,7 +249,10 @@ fun SuggestionCard(suggestion: DailySuggestion, onRunChecklist: () -> Unit) {
                     Text(suggestion.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    AssetClassBadge(ac)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        DataSourceBadge(suggestion.dataSource)
+                        AssetClassBadge(ac)
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(Formatters.price(suggestion.referencePrice, ac), style = NumericStyle)
                 }
@@ -262,6 +268,8 @@ fun SuggestionCard(suggestion: DailySuggestion, onRunChecklist: () -> Unit) {
                 hasAgm = suggestion.hasAgm,
                 agmDate = suggestion.agmDate,
                 agmStatus = suggestion.agmStatus,
+                showMalaysiaVenue = true,
+                malaysiaVenue = suggestion.malaysiaVenue,
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -288,6 +296,16 @@ fun SuggestionCard(suggestion: DailySuggestion, onRunChecklist: () -> Unit) {
                 Text("Run Pre-Trade Checklist")
             }
         }
+    }
+}
+
+/** Makes it explicit whether a card is built from live market data or illustrative sample data. */
+@Composable
+private fun DataSourceBadge(dataSource: String?) {
+    if (dataSource != null) {
+        MetaBadge("Live · $dataSource", ProfitGreen, filled = true)
+    } else {
+        MetaBadge("Sample", UnverifiedGrey)
     }
 }
 

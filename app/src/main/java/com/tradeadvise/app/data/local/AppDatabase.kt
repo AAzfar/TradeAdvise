@@ -2,6 +2,7 @@ package com.tradeadvise.app.data.local
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.tradeadvise.app.data.local.dao.ChecklistRuleDao
 import com.tradeadvise.app.data.local.dao.DailySuggestionDao
@@ -23,7 +24,7 @@ import javax.inject.Provider
         TradePlanSessionEntity::class,
         DailySuggestionEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -33,6 +34,14 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "tradeadvise.db"
+
+        /** v2: daily_suggestions gains dataSource (live vs sample) and malaysiaVenue. Journal and rules are untouched. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE daily_suggestions ADD COLUMN dataSource TEXT")
+                db.execSQL("ALTER TABLE daily_suggestions ADD COLUMN malaysiaVenue TEXT")
+            }
+        }
     }
 }
 
@@ -47,13 +56,17 @@ class SeedDatabaseCallback(
     private val scope: CoroutineScope,
     private val clock: Clock,
 ) : RoomDatabase.Callback() {
+    companion object {
+        const val SEED_FETCHED_AT = 0L
+    }
+
     override fun onCreate(db: SupportSQLiteDatabase) {
         super.onCreate(db)
         scope.launch {
             ruleDao.get().insertAll(DefaultChecklistRules.build())
-            val now = clock.millis()
+            // fetchedAt = 0 marks the seed as never fetched, so the first watchlist open refreshes it.
             suggestionDao.get().insertAll(
-                SampleMarketData.suggestions(LocalDate.now(clock)).map { it.toEntity(fetchedAt = now) },
+                SampleMarketData.suggestions(LocalDate.now(clock)).map { it.toEntity(fetchedAt = SEED_FETCHED_AT) },
             )
         }
     }

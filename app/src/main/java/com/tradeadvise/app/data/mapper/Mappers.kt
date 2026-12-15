@@ -47,7 +47,7 @@ fun DailySuggestionDto.toEntity(fetchedAt: Long) = DailySuggestionEntity(
     paysDividend = if (assetClass.isStock) paysDividend ?: false else null,
     dividendYieldPercent = if (assetClass.isStock) dividendYieldPercent else null,
     exDividendDate = if (assetClass.isStock) exDividendDate else null,
-    hasAgm = if (assetClass.isStock) hasAgm ?: false else null,
+    hasAgm = if (assetClass.isStock) hasAgm else null, // null = provider has no AGM data
     agmDate = if (assetClass.isStock) agmDate else null,
     agmStatus = if (assetClass.isStock) agmStatus else null,
     setupType = setupType,
@@ -59,6 +59,8 @@ fun DailySuggestionDto.toEntity(fetchedAt: Long) = DailySuggestionEntity(
     riskWarning = riskWarning,
     generatedDate = generatedDate,
     fetchedAt = fetchedAt,
+    dataSource = dataSource,
+    malaysiaVenue = if (assetClass.isStock) null else malaysiaVenue,
 )
 
 fun DailySuggestionEntity.toDomain() = DailySuggestion(
@@ -83,6 +85,8 @@ fun DailySuggestionEntity.toDomain() = DailySuggestion(
     riskWarning = riskWarning,
     generatedDate = generatedDate,
     fetchedAt = fetchedAt,
+    dataSource = dataSource,
+    malaysiaVenue = if (assetClass.isStock) null else malaysiaVenue,
 )
 
 fun TradePlanSession.toEntity() = TradePlanSessionEntity(

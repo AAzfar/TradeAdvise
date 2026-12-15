@@ -4,22 +4,27 @@ import com.tradeadvise.app.data.local.DefaultChecklistRules
 import com.tradeadvise.app.data.local.dao.ChecklistRuleDao
 import com.tradeadvise.app.data.local.dao.DailySuggestionDao
 import com.tradeadvise.app.data.local.dao.TradePlanSessionDao
+import com.tradeadvise.app.data.local.entity.DailySuggestionEntity
 import com.tradeadvise.app.data.mapper.toDomain
 import com.tradeadvise.app.data.mapper.toEntity
+import com.tradeadvise.app.data.remote.WatchlistFetch
 import com.tradeadvise.app.data.remote.WatchlistRemoteDataSource
 import com.tradeadvise.app.di.IoDispatcher
 import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.ChecklistRule
 import com.tradeadvise.app.domain.model.DailySuggestion
+import com.tradeadvise.app.domain.model.ShariahStatus
 import com.tradeadvise.app.domain.model.TradePlanSession
 import com.tradeadvise.app.domain.model.TradeStatus
 import com.tradeadvise.app.domain.repository.ChecklistRepository
+import com.tradeadvise.app.domain.repository.RefreshResult
 import com.tradeadvise.app.domain.repository.TradePlanRepository
 import com.tradeadvise.app.domain.repository.WatchlistRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
@@ -33,16 +38,58 @@ class WatchlistRepositoryImpl @Inject constructor(
     @IoDispatcher private val io: CoroutineDispatcher,
 ) : WatchlistRepository {
 
+    /** Confirmed non-Shariah assets are never shown, including rows cached before they were excluded. */
     override fun observeSuggestions(): Flow<List<DailySuggestion>> =
-        dao.observeAll().map { rows -> rows.map { it.toDomain() } }
+        dao.observeAll().map { rows -> rows.filter { it.shariahStatus != ShariahStatus.NON_SHARIAH }.map { it.toDomain() } }
 
-    override suspend fun refresh(): Int = withContext(io) {
+    override suspend fun refresh(): RefreshResult = withContext(io) {
         val today = LocalDate.now(clock)
-        val dtos = remote.fetchDailySuggestions(today)
-        check(dtos.isNotEmpty()) { "The watchlist service returned no suggestions for $today." }
-        val fetchedAt = clock.millis()
-        dao.replaceAll(dtos.map { it.toEntity(fetchedAt) })
-        dtos.size
+        val cached = dao.getAll()
+        val skip = quotaSkips(cached, remote.oncePerDay, today.toString())
+        val fetch = remote.fetch(today, skip)
+        val merged = mergeRefresh(cached, fetch, skip, clock.millis())
+            ?: throw IOException(
+                fetch.failures.entries.joinToString("; ") { (market, msg) -> "${market.label}: $msg" }
+                    .ifBlank { "The watchlist service returned no suggestions for $today." },
+            )
+        dao.replaceAll(merged)
+        RefreshResult(
+            count = merged.size,
+            warnings = fetch.failures.map { (market, msg) -> "${market.label} not updated: $msg" },
+        )
+    }
+
+    override suspend fun refreshIfStale(maxAgeMillis: Long): RefreshResult? = withContext(io) {
+        val latest = dao.latestFetchedAt() ?: 0L
+        if (clock.millis() - latest < maxAgeMillis) return@withContext null
+        refresh()
+    }
+
+    companion object {
+        /** Quota-limited markets that already hold live data generated today are not fetched again. */
+        fun quotaSkips(cached: List<DailySuggestionEntity>, oncePerDay: Set<AssetClass>, today: String): Set<AssetClass> =
+            oncePerDay.filterTo(mutableSetOf()) { market ->
+                cached.any { it.assetClass == market && it.dataSource != null && it.generatedDate == today }
+            }
+
+        /**
+         * New rows for markets that were fetched, plus the cached rows of markets that were skipped or
+         * failed. Returns null when nothing new arrived and every attempted market failed, so the
+         * caller keeps the cache untouched.
+         */
+        fun mergeRefresh(
+            cached: List<DailySuggestionEntity>,
+            fetch: WatchlistFetch,
+            skip: Set<AssetClass>,
+            fetchedAt: Long,
+        ): List<DailySuggestionEntity>? {
+            if (fetch.suggestions.isEmpty() && fetch.failures.isNotEmpty()) return null
+            if (fetch.suggestions.isEmpty() && skip.isEmpty()) return null
+            val keep = skip + fetch.failures.keys
+            val fresh = fetch.suggestions.filter { it.assetClass !in keep }.map { it.toEntity(fetchedAt) }
+            return (fresh + cached.filter { it.assetClass in keep })
+                .filter { it.shariahStatus != ShariahStatus.NON_SHARIAH }
+        }
     }
 }
 

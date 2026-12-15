@@ -37,7 +37,13 @@ data class DailySuggestion(
     val riskWarning: String,
     val generatedDate: String,
     val fetchedAt: Long,
-)
+    /** Live data provider (e.g. "Binance"); null = illustrative sample data. */
+    val dataSource: String? = null,
+    /** Crypto only: SC-registered Malaysian exchange listing it (e.g. "Luno MY"); null = not listed there. */
+    val malaysiaVenue: String? = null,
+) {
+    val isLive: Boolean get() = dataSource != null
+}
 
 /** Frozen copy of one checklist line at the moment a plan was logged. */
 @Serializable

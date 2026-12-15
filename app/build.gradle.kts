@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,6 +7,12 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
 }
+
+val localProps = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+val fmpApiKey: String = (localProps.getProperty("fmp.apiKey") ?: System.getenv("FMP_API_KEY") ?: "").trim()
+val stockFeedUrl: String = (localProps.getProperty("stocks.feedUrl") ?: System.getenv("STOCK_FEED_URL") ?: "").trim()
 
 android {
     namespace = "com.tradeadvise.app"
@@ -22,6 +30,15 @@ android {
         // that serves GET v1/watchlist/daily?date=yyyy-MM-dd (see WatchlistApi).
         buildConfigField("String", "WATCHLIST_BASE_URL", "\"https://api.example.com/\"")
         buildConfigField("boolean", "USE_MOCK_WATCHLIST", "true")
+        // With USE_MOCK_WATCHLIST: live crypto (Binance/Bitget, no key) and, when an FMP key is set,
+        // the live US top 200 (Financial Modeling Prep). Bursa stays on sample data.
+        buildConfigField("boolean", "USE_LIVE_DATA", "true")
+
+        // FMP key from local.properties (fmp.apiKey=...) or the FMP_API_KEY env var; never committed.
+        // Note: anything compiled into an APK can be extracted by whoever has the APK.
+        buildConfigField("String", "FMP_API_KEY", "\"$fmpApiKey\"")
+        // Daily Bursa + US feed published by .github/workflows/stock-feed.yml (stocks.feedUrl=...).
+        buildConfigField("String", "STOCK_FEED_URL", "\"$stockFeedUrl\"")
     }
 
     buildTypes {

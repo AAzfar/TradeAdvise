@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.DailySuggestion
 import com.tradeadvise.app.domain.model.ShariahStatus
+import com.tradeadvise.app.domain.repository.RefreshResult
 import com.tradeadvise.app.domain.repository.WatchlistRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -74,7 +75,7 @@ class WatchlistViewModel @Inject constructor(
             filters = f,
             isRefreshing = isRefreshing,
             generatedDate = all.maxOfOrNull { it.generatedDate },
-            lastFetchedAt = all.maxOfOrNull { it.fetchedAt },
+            lastFetchedAt = all.maxOfOrNull { it.fetchedAt }?.takeIf { it > 0L },
             errorMessage = err,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WatchlistUiState())
@@ -85,12 +86,19 @@ class WatchlistViewModel @Inject constructor(
     fun onAgmOnlyToggled() = filters.update { it.copy(agmOnly = !it.agmOnly) }
     fun clearAttributeFilters() = filters.update { it.copy(shariahOnly = false, dividendOnly = false, agmOnly = false) }
 
-    fun refresh() {
+    init {
+        // First launch shows the offline seed instantly, then swaps in live data when reachable.
+        runRefresh { repository.refreshIfStale(STALE_AFTER_MS) }
+    }
+
+    fun refresh() = runRefresh { repository.refresh() }
+
+    private fun runRefresh(block: suspend () -> RefreshResult?) {
         if (refreshing.value) return
         refreshing.value = true
         viewModelScope.launch {
             try {
-                repository.refresh()
+                block()?.warnings?.takeIf { it.isNotEmpty() }?.let { error.value = it.joinToString(" · ") }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -103,5 +111,9 @@ class WatchlistViewModel @Inject constructor(
 
     fun onErrorShown() {
         error.value = null
+    }
+
+    private companion object {
+        const val STALE_AFTER_MS = 60 * 60 * 1000L
     }
 }
