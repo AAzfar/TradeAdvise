@@ -88,9 +88,20 @@ class ShariahScreens(unittest.TestCase):
         self.assertEqual(shariah.NON_SHARIAH, status)
         self.assertIn("2026-11", basis)
 
-    def test_template_csv_counts_as_not_loaded(self):
+    def test_bundled_sc_list(self):
         sc = shariah.load_sc_list(Path(__file__).resolve().parents[1] / "data" / "bursa_shariah.csv")
-        self.assertFalse(sc.loaded)
+        self.assertTrue(sc.loaded)
+        self.assertRegex(sc.as_of or "", r"^\d{4}-\d{2}-\d{2}$")
+        self.assertGreater(len(sc.codes), 500)
+        self.assertIn("5347", sc.codes)  # Tenaga
+        self.assertNotIn("1155", sc.codes)  # Maybank: conventional bank
+        self.assertNotIn("5106", sc.codes)  # Axis REIT is not in the share list...
+
+        data = Path(__file__).resolve().parents[1] / "data"
+        merged = shariah.load_sc_lists(data / "bursa_shariah.csv", data / "bursa_shariah_extra.csv")
+        self.assertIn("5106", merged.codes)  # ...but is an Islamic REIT, kept via the extras file
+        self.assertEqual(shariah.COMPLIANT, shariah.classify_bursa("5269.KL", ["Al-Salam Real Estate Investment Trust"], merged)[0])
+        self.assertEqual(shariah.NON_SHARIAH, shariah.classify_bursa("5280.KL", ["KIP Real Estate Investment Trust"], merged)[0])
 
     def test_normalize_name(self):
         self.assertEqual(shariah.normalize_name("AEON Co. (M) Bhd"), shariah.normalize_name("AEON CO. (M) BERHAD"))

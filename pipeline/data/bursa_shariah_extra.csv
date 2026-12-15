@@ -1,0 +1,12 @@
+# Shariah-compliant Bursa instruments that are NOT in the SC SAC share list (bursa_shariah.csv), maintained by hand.
+# Islamic REITs: marked "* Shariah Fund" in the SC "List of listed real estate investment trusts" (as at 31 October 2026),
+#   https://www.sc.com.my/api/documentms/download.ashx?id=bf905fdd-b9c5-4a95-bdf3-6c953d7d43c0
+# Islamic business trust: "Additional list" at the end of the SC SAC list of 27 November 2026.
+# Codes were confirmed against Yahoo tickers; rows without a code are matched by name.
+code,name
+5106,Axis Real Estate Investment Trust
+5116,Al-'Aqar Healthcare REIT
+5235SS,KLCC Property Holdings Bhd and KLCC REIT (stapled)
+,Al-Salam Real Estate Investment Trust
+,AME Real Estate Investment Trust
+5320,Prolintas Infra Business Trust

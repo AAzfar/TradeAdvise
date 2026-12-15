@@ -134,6 +134,19 @@ def load_sc_list(path: Path) -> ScList:
     return sc
 
 
+def load_sc_lists(main: Path, *extras: Path) -> ScList:
+    """The SAC share list plus hand-kept extras (Islamic REITs, business trusts). Extras only add
+    rows; the edition date comes from the main list, and an empty main list stays 'not loaded'."""
+    sc = load_sc_list(main)
+    if not sc.loaded:
+        return sc
+    for path in extras:
+        extra = load_sc_list(path)
+        sc.codes |= extra.codes
+        sc.names |= extra.names
+    return sc
+
+
 def bursa_code(ticker: str) -> str:
     """'1155.KL' -> '1155'."""
     return ticker.upper().removesuffix(".KL")

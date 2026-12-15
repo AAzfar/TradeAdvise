@@ -178,7 +178,10 @@ The app does not call a stock API for each of hundreds of stocks. A scheduled jo
 A market that fails is written with its error and no rows. The app then keeps that market's cached rows and shows which market wasn't updated.
 
 **Shariah screening.**
-- **Bursa:** `pipeline/data/bursa_shariah.csv` is meant to hold the SC Malaysia SAC list (updated each May and November). Fill it in from the list on [sc.com.my](https://www.sc.com.my/development/icm/shariah-compliant-securities), one counter per row, by `code` (e.g. `5347`) or by `name`, and set the `# as_of:` line. Once it has rows, the list is authoritative: listed counters are **Shariah-compliant** and all others are removed. While it is empty, a fallback removes conventional banks, insurers, brewers, tobacco and gaming counters, and the rest show as **Unverified**.
+- **Bursa:** the SC Malaysia SAC list decides. Listed counters are **Shariah-compliant**, and every other counter is removed. Two files are used:
+  - `pipeline/data/bursa_shariah.csv` holds the SAC list of Shariah-compliant securities, currently the 27 November 2026 edition with 914 counters.
+  - `pipeline/data/bursa_shariah_extra.csv` holds what that list leaves out: the Islamic REITs (Axis, Al-'Aqar, Al-Salam, AME, KLCC stapled) and the Islamic business trust (Prolintas).
+- **Updating Bursa each May and November:** download the new PDF from [sc.com.my](https://www.sc.com.my/development/icm/shariah-compliant-securities) and run `python3 tools/sc_list_to_csv.py list.pdf data/bursa_shariah.csv <effective-date>` in `pipeline/`. The tool refuses to write if its row count differs from the PDF's own total. Then check the extras file against the SC's REIT list. If `bursa_shariah.csv` ever has no rows, a fallback removes conventional banks, insurers, brewers, tobacco and gaming counters, and the rest show as **Unverified**.
 - **US:** an industry screen on the GICS sub-industry, the same as the FMP route. Survivors are **Unverified** (ratios not checked).
 
 **Not in the feed:** upcoming ex-dividend dates and AGM dates. They need per-company announcements, so cards show "AGM: no data". Whether a stock paid a dividend in the last 12 months, and its trailing yield, are included.

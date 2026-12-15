@@ -20,6 +20,7 @@ from stockfeed import feed, fetch, shariah
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_SC_LIST = HERE / "data" / "bursa_shariah.csv"
+DEFAULT_SC_EXTRA = HERE / "data" / "bursa_shariah_extra.csv"
 
 # A bar dated today is only final after the close (plus a margin for the last prints).
 SESSION_CLOSE = {
@@ -67,10 +68,11 @@ def main(argv=None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--markets", nargs="+", default=[feed.MY_STOCK, feed.US_STOCK], choices=[feed.MY_STOCK, feed.US_STOCK])
     parser.add_argument("--sc-list", type=Path, default=DEFAULT_SC_LIST)
+    parser.add_argument("--sc-extra", type=Path, default=DEFAULT_SC_EXTRA)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
-    sc_list = shariah.load_sc_list(args.sc_list)
+    sc_list = shariah.load_sc_lists(args.sc_list, args.sc_extra)
     if not sc_list.loaded:
         log.warning("SC Shariah list is empty (%s): Bursa uses the business-screen fallback", args.sc_list)
 
