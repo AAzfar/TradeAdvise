@@ -86,7 +86,7 @@ object DatabaseModule {
         clock: Clock,
     ): AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME)
         .addCallback(SeedDatabaseCallback(ruleDao, suggestionDao, scope, clock))
-        .addMigrations(AppDatabase.MIGRATION_1_2)
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
         .build()
 
     @Provides fun provideChecklistRuleDao(db: AppDatabase): ChecklistRuleDao = db.checklistRuleDao()

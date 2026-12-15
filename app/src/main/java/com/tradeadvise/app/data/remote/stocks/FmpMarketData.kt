@@ -306,6 +306,11 @@ class FmpUsStockSuggestionSource @Inject constructor(
             riskWarning = analysis.riskWarning + earningsRisk,
             generatedDate = date.toString(),
             dataSource = DATA_SOURCE_LABEL,
+            atr = analysis.atr,
+            sma20 = analysis.sma20,
+            sma50 = analysis.sma50,
+            avgDailyValue = analysis.avgDailyValue,
+            volumeRatio = analysis.volumeRatio,
         )
     }
 

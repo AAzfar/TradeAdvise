@@ -21,6 +21,8 @@ data class GateInput(
     val today: LocalDate,
     /** Extra non-blocking warning, e.g. crypto not available on a Malaysian exchange. */
     val availabilityWarning: String? = null,
+    /** Mandatory rules that market data contradicts, as "title: evidence". Each one blocks. */
+    val autoFailures: List<String> = emptyList(),
 )
 
 data class GateResult(
@@ -57,8 +59,10 @@ object TradeGatekeeper {
         val mandatoryChecked = mandatory.count { it.id in input.checkedRuleIds }
         val optionalChecked = optional.count { it.id in input.checkedRuleIds }
         val mandatoryMissing = mandatory.size - mandatoryChecked
-        if (mandatoryMissing > 0) {
-            blockers += "$mandatoryMissing mandatory checklist item${if (mandatoryMissing == 1) "" else "s"} still unchecked."
+        input.autoFailures.forEach { blockers += "Failed check: $it" }
+        val manualMissing = mandatoryMissing - input.autoFailures.size
+        if (manualMissing > 0) {
+            blockers += "$manualMissing mandatory checklist item${if (manualMissing == 1) "" else "s"} still unchecked."
         }
         if (optional.size - optionalChecked > 0) {
             warnings += "${optional.size - optionalChecked} optional checklist item(s) unchecked."

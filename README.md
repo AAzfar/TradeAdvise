@@ -208,6 +208,37 @@ pip install -r requirements.txt
 python build_feed.py --out out/daily_suggestions.json
 ```
 
+## Automated pre-trade checklist and trade signal
+
+Opening the checklist from a watchlist card loads market data for that counter or coin:
+- **Crypto:** fresh daily candles and the latest price from Binance or Bitget, fetched when the screen opens. The refresh button reloads them.
+- **Stocks:** the last close from the daily stock feed. The phone has no intraday stock quotes, so the screen labels the data "Last close".
+
+**Trade signal.** A rule-based, long-only plan:
+- **Buy setup:** a breakout, pullback or support bounce in an uptrend, with at least 1:2 reward to resistance from the current price.
+- **Wait:** no trigger, no uptrend, the stop would be too far, or the reward is too small. The card shows the better entry that would give 1:2, and never an entry above the market.
+- **Avoid:** not Shariah-compliant.
+
+The stop sits 0.25 × ATR below support and the target at resistance. Prices are rounded to valid ticks (Bursa tick sizes, cents, or 5 significant figures for crypto). **Apply** copies the plan into the calculator, where every number can still be edited. The signal never approves a trade: the checklist gate does.
+
+**Auto-checks.** These default rules are evaluated from data, and the evidence is shown under each one:
+
+| Rule | Passes when |
+|---|---|
+| Risk per trade ≤ 2% | The risk slider is at or under 2% |
+| Stop at the invalidation level | Stop is below support, by at most 1 ATR |
+| Setup matches a playbook pattern | Today's setup is not "Range: No Clear Trigger" |
+| Higher-timeframe trend aligned | Price and the 20-day average are above the 50-day average |
+| Liquidity adequate / exchange liquidity | Position value is at most 1% of the 20-day average daily turnover |
+| Shariah status / SC SAC list | Status is Shariah-compliant from a list (Unverified asks you to check manually) |
+| Ex-dividend date reviewed | The next ex-date is more than 10 days away (no data asks you to check manually) |
+
+- **Passed and failed checks are locked:** the data decides them, not a tap.
+- **A failed mandatory check blocks the gate,** and the reason is shown.
+- **Judgement rules stay manual:** news calendar, loss limits, revenge trading, token unlocks and so on.
+- **Edited rules become manual.** The automatic check could contradict your new wording.
+- **The journal keeps the evidence:** a logged plan stores the evidence behind each auto-check.
+
 ## Connecting a live watchlist API
 
 To serve every market from your own backend, edit `app/build.gradle.kts`:

@@ -4,6 +4,7 @@ import com.tradeadvise.app.data.local.entity.ChecklistRuleEntity
 import com.tradeadvise.app.data.local.entity.DailySuggestionEntity
 import com.tradeadvise.app.data.local.entity.TradePlanSessionEntity
 import com.tradeadvise.app.data.remote.DailySuggestionDto
+import com.tradeadvise.app.domain.model.AutoCheck
 import com.tradeadvise.app.domain.model.ChecklistRule
 import com.tradeadvise.app.domain.model.ChecklistSnapshotItem
 import com.tradeadvise.app.domain.model.DailySuggestion
@@ -23,6 +24,7 @@ fun ChecklistRuleEntity.toDomain() = ChecklistRule(
     description = description,
     isMandatory = isMandatory,
     orderIndex = orderIndex,
+    autoCheck = autoCheck?.let { name -> AutoCheck.entries.firstOrNull { it.name == name } },
 )
 
 fun ChecklistRule.toEntity(isDefault: Boolean = false) = ChecklistRuleEntity(
@@ -34,6 +36,7 @@ fun ChecklistRule.toEntity(isDefault: Boolean = false) = ChecklistRuleEntity(
     isMandatory = isMandatory,
     orderIndex = orderIndex,
     isDefault = isDefault,
+    autoCheck = autoCheck?.name,
 )
 
 fun DailySuggestionDto.toEntity(fetchedAt: Long) = DailySuggestionEntity(
@@ -61,6 +64,11 @@ fun DailySuggestionDto.toEntity(fetchedAt: Long) = DailySuggestionEntity(
     fetchedAt = fetchedAt,
     dataSource = dataSource,
     malaysiaVenue = if (assetClass.isStock) null else malaysiaVenue,
+    atr = atr,
+    sma20 = sma20,
+    sma50 = sma50,
+    avgDailyValue = avgDailyValue,
+    volumeRatio = volumeRatio,
 )
 
 fun DailySuggestionEntity.toDomain() = DailySuggestion(
@@ -87,6 +95,11 @@ fun DailySuggestionEntity.toDomain() = DailySuggestion(
     fetchedAt = fetchedAt,
     dataSource = dataSource,
     malaysiaVenue = if (assetClass.isStock) null else malaysiaVenue,
+    atr = atr,
+    sma20 = sma20,
+    sma50 = sma50,
+    avgDailyValue = avgDailyValue,
+    volumeRatio = volumeRatio,
 )
 
 fun TradePlanSession.toEntity() = TradePlanSessionEntity(

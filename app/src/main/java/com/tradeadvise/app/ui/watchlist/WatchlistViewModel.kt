@@ -26,6 +26,8 @@ enum class MarketFilter(val label: String, val assetClass: AssetClass?) {
 }
 
 data class WatchlistFilters(
+    /** true (default): only today's picks. false: "All Categories", including ranges with no trigger. */
+    val picksOnly: Boolean = true,
     val market: MarketFilter = MarketFilter.ALL,
     val shariahOnly: Boolean = false,
     val dividendOnly: Boolean = false,
@@ -47,7 +49,8 @@ data class WatchlistUiState(
 
 /** Pure filter logic: dividend and AGM filters naturally exclude crypto (stock-only metadata). */
 fun List<DailySuggestion>.applyFilters(filters: WatchlistFilters): List<DailySuggestion> = filter { s ->
-    (filters.market.assetClass == null || s.assetClass == filters.market.assetClass) &&
+    (!filters.picksOnly || s.isTodaysPick) &&
+        (filters.market.assetClass == null || s.assetClass == filters.market.assetClass) &&
         (!filters.shariahOnly || s.shariahStatus == ShariahStatus.SHARIAH_COMPLIANT) &&
         (!filters.dividendOnly || (s.assetClass.isStock && s.paysDividend == true)) &&
         (!filters.agmOnly || (s.assetClass.isStock && s.hasAgm == true))
@@ -80,6 +83,7 @@ class WatchlistViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WatchlistUiState())
 
+    fun onPicksOnlySelected(picksOnly: Boolean) = filters.update { it.copy(picksOnly = picksOnly) }
     fun onMarketSelected(market: MarketFilter) = filters.update { it.copy(market = market) }
     fun onShariahOnlyToggled() = filters.update { it.copy(shariahOnly = !it.shariahOnly) }
     fun onDividendOnlyToggled() = filters.update { it.copy(dividendOnly = !it.dividendOnly) }

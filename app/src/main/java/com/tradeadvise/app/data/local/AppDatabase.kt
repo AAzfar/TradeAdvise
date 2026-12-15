@@ -24,7 +24,7 @@ import javax.inject.Provider
         TradePlanSessionEntity::class,
         DailySuggestionEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -40,6 +40,26 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE daily_suggestions ADD COLUMN dataSource TEXT")
                 db.execSQL("ALTER TABLE daily_suggestions ADD COLUMN malaysiaVenue TEXT")
+            }
+        }
+
+        /**
+         * v3: daily_suggestions gains the candle metrics behind each setup, and checklist_rules gains
+         * autoCheck. Default rules the user has not edited are tagged by title, so the automation
+         * applies without resetting the user's rules.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf("atr", "sma20", "sma50", "avgDailyValue", "volumeRatio").forEach {
+                    db.execSQL("ALTER TABLE daily_suggestions ADD COLUMN $it REAL")
+                }
+                db.execSQL("ALTER TABLE checklist_rules ADD COLUMN autoCheck TEXT")
+                DefaultChecklistRules.AUTO_CHECK_TITLES.forEach { (title, check) ->
+                    db.execSQL(
+                        "UPDATE checklist_rules SET autoCheck = ? WHERE isDefault = 1 AND title = ?",
+                        arrayOf<Any>(check.name, title),
+                    )
+                }
             }
         }
     }

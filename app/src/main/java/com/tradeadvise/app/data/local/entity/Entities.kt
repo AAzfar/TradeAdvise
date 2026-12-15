@@ -20,6 +20,8 @@ data class ChecklistRuleEntity(
     val isMandatory: Boolean,
     val orderIndex: Int,
     val isDefault: Boolean = false,
+    /** AutoCheck name; null = manual rule. Added in DB version 3. */
+    val autoCheck: String? = null,
 )
 
 @Entity(tableName = "trade_plan_sessions", indices = [Index("createdAt"), Index("status")])
@@ -77,4 +79,10 @@ data class DailySuggestionEntity(
     val dataSource: String? = null,
     /** Crypto only: Malaysian exchange listing it; null = not listed. Added in DB version 2. */
     val malaysiaVenue: String? = null,
+    // Added in DB version 3.
+    val atr: Double? = null,
+    val sma20: Double? = null,
+    val sma50: Double? = null,
+    val avgDailyValue: Double? = null,
+    val volumeRatio: Double? = null,
 )

@@ -69,6 +69,7 @@ fun WatchlistRoute(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     WatchlistScreen(
         state = state,
+        onPicksOnlySelected = viewModel::onPicksOnlySelected,
         onMarketSelected = viewModel::onMarketSelected,
         onShariahOnlyToggled = viewModel::onShariahOnlyToggled,
         onDividendOnlyToggled = viewModel::onDividendOnlyToggled,
@@ -84,6 +85,7 @@ fun WatchlistRoute(
 @Composable
 fun WatchlistScreen(
     state: WatchlistUiState,
+    onPicksOnlySelected: (Boolean) -> Unit,
     onMarketSelected: (MarketFilter) -> Unit,
     onShariahOnlyToggled: () -> Unit,
     onDividendOnlyToggled: () -> Unit,
@@ -155,6 +157,7 @@ fun WatchlistScreen(
                         filters = state.filters,
                         shown = state.suggestions.size,
                         total = state.totalCount,
+                        onPicksOnlySelected = onPicksOnlySelected,
                         onMarketSelected = onMarketSelected,
                         onShariahOnlyToggled = onShariahOnlyToggled,
                         onDividendOnlyToggled = onDividendOnlyToggled,
@@ -165,6 +168,8 @@ fun WatchlistScreen(
                     item(key = "empty") {
                         EmptyWatchlist(
                             hasFilters = state.filters.hasAttributeFilter,
+                            noPicks = state.filters.picksOnly && state.totalCount > 0,
+                            onShowAll = { onPicksOnlySelected(false) },
                             onClearFilters = onClearFilters,
                             onRefresh = onRefresh,
                         )
@@ -175,7 +180,8 @@ fun WatchlistScreen(
                 }
                 item(key = "disclaimer") {
                     Text(
-                        "Not investment advice. Live cards use Binance daily candles; their setup, support and resistance are " +
+                        "Not investment advice. Live cards use daily candles (crypto from Binance or Bitget, Bursa and US " +
+                            "stocks from the daily stock feed); their setup, support and resistance are " +
                             "calculated automatically. Cards marked Sample use illustrative data. Shariah status can change " +
                             "at each review. Verify against the latest SC SAC list (Bursa) or your chosen screening methodology.",
                         style = MaterialTheme.typography.labelSmall,
@@ -195,12 +201,25 @@ private fun FilterSection(
     filters: WatchlistFilters,
     shown: Int,
     total: Int,
+    onPicksOnlySelected: (Boolean) -> Unit,
     onMarketSelected: (MarketFilter) -> Unit,
     onShariahOnlyToggled: () -> Unit,
     onDividendOnlyToggled: () -> Unit,
     onAgmOnlyToggled: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = filters.picksOnly,
+                onClick = { onPicksOnlySelected(true) },
+                label = { Text("Today’s Picks") },
+            )
+            FilterChip(
+                selected = !filters.picksOnly,
+                onClick = { onPicksOnlySelected(false) },
+                label = { Text("All Categories") },
+            )
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MarketFilter.entries.forEach { market ->
                 FilterChip(
@@ -216,7 +235,11 @@ private fun FilterSection(
             AttributeChip("AGM Announced", filters.agmOnly, onAgmOnlyToggled)
         }
         Text(
-            "Showing $shown of $total setups",
+            if (filters.picksOnly) {
+                "Showing $shown picks (breakouts, pullbacks, support bounces) of $total tracked"
+            } else {
+                "Showing $shown of $total setups"
+            },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -318,7 +341,13 @@ private fun LevelCell(label: String, value: String, color: androidx.compose.ui.g
 }
 
 @Composable
-private fun EmptyWatchlist(hasFilters: Boolean, onClearFilters: () -> Unit, onRefresh: () -> Unit) {
+private fun EmptyWatchlist(
+    hasFilters: Boolean,
+    noPicks: Boolean,
+    onShowAll: () -> Unit,
+    onClearFilters: () -> Unit,
+    onRefresh: () -> Unit,
+) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -327,11 +356,17 @@ private fun EmptyWatchlist(hasFilters: Boolean, onClearFilters: () -> Unit, onRe
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            if (hasFilters) "No setups match these filters." else "No suggestions cached yet.",
+            when {
+                hasFilters -> "No setups match these filters."
+                noPicks -> "No actionable setups today."
+                else -> "No suggestions cached yet."
+            },
             style = MaterialTheme.typography.titleMedium,
         )
         if (hasFilters) {
             TextButton(onClick = onClearFilters) { Text("Clear attribute filters") }
+        } else if (noPicks) {
+            TextButton(onClick = onShowAll) { Text("Show All Categories") }
         } else {
             Button(onClick = onRefresh) { Text("Refresh Suggestions") }
         }

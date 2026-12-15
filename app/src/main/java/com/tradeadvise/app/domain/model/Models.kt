@@ -1,5 +1,6 @@
 package com.tradeadvise.app.domain.model
 
+import com.tradeadvise.app.domain.market.SetupAnalyzer
 import kotlinx.serialization.Serializable
 
 data class ChecklistRule(
@@ -11,6 +12,8 @@ data class ChecklistRule(
     val description: String,
     val isMandatory: Boolean,
     val orderIndex: Int,
+    /** Rule the app can evaluate from market data; null = manual. Cleared when a rule is edited. */
+    val autoCheck: AutoCheck? = null,
 )
 
 data class DailySuggestion(
@@ -41,8 +44,18 @@ data class DailySuggestion(
     val dataSource: String? = null,
     /** Crypto only: SC-registered Malaysian exchange listing it (e.g. "Luno MY"); null = not listed there. */
     val malaysiaVenue: String? = null,
+    // Daily-candle metrics behind the setup (null for sample data). Used by the checklist auto-checks.
+    val atr: Double? = null,
+    val sma20: Double? = null,
+    val sma50: Double? = null,
+    /** Average daily traded value over 20 days, in the quote currency (RM, US$, USDT). */
+    val avgDailyValue: Double? = null,
+    val volumeRatio: Double? = null,
 ) {
     val isLive: Boolean get() = dataSource != null
+
+    /** Today's pick: an actionable setup (breakout, pullback, support bounce), not a range with no trigger. */
+    val isTodaysPick: Boolean get() = setupType != SetupAnalyzer.SETUP_RANGE
 }
 
 /** Frozen copy of one checklist line at the moment a plan was logged. */
@@ -52,6 +65,8 @@ data class ChecklistSnapshotItem(
     val category: RuleCategory,
     val isMandatory: Boolean,
     val isChecked: Boolean,
+    /** Evidence when the app evaluated this rule from market data; null = ticked by hand. */
+    val autoEvidence: String? = null,
 )
 
 data class TradePlanSession(

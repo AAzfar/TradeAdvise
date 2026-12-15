@@ -53,6 +53,9 @@ class SetupAnalysis:
     change_7d_percent: Optional[float]
     volume_ratio: Optional[float]
     above_sma50: Optional[bool]
+    sma20: float
+    sma50: Optional[float]
+    avg_daily_value: float  # 20-day average of close x volume
     catalyst_note: str
     risk_warning: str
     score: int
@@ -125,6 +128,9 @@ def analyze(closed: Sequence[Candle], last_price: float) -> SetupAnalysis:
         change_7d_percent=change_7d,
         volume_ratio=volume_ratio,
         above_sma50=above_sma50,
+        sma20=sma20,
+        sma50=sma50,
+        avg_daily_value=mean(c.close * c.volume for c in closed[-20:]),
         catalyst_note=_catalyst_note(change_7d, volume_ratio, above_sma50),
         risk_warning=_risk_warning(last_price, key_support, a, resistance_projected),
         score=score,

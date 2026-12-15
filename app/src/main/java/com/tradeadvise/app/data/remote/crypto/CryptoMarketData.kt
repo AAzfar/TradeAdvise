@@ -236,6 +236,16 @@ class CryptoSuggestionSource @Inject constructor(
         ok
     }
 
+    /**
+     * Fresh candles for one coin, for the pre-trade checklist. [suggestionId] is the watchlist id
+     * ("CR-BTCUSDT"). The reference price is the latest trade, from the still-forming daily candle.
+     */
+    suspend fun fetchOne(suggestionId: String, date: LocalDate): DailySuggestionDto {
+        val asset = CryptoAssetCatalog.assets.firstOrNull { "CR-${it.exchangeSymbol}" == suggestionId }
+            ?: throw IllegalArgumentException("Unknown crypto asset $suggestionId")
+        return buildSuggestion(asset, date)
+    }
+
     private suspend fun buildSuggestion(asset: TrackedCryptoAsset, date: LocalDate): DailySuggestionDto {
         val candles = fetchCandles(asset)
         require(candles.isNotEmpty()) { "No candles returned for ${asset.exchangeSymbol}" }
@@ -260,6 +270,11 @@ class CryptoSuggestionSource @Inject constructor(
             generatedDate = date.toString(),
             dataSource = asset.provider.label,
             malaysiaVenue = asset.malaysiaVenue,
+            atr = analysis.atr,
+            sma20 = analysis.sma20,
+            sma50 = analysis.sma50,
+            avgDailyValue = analysis.avgDailyValue,
+            volumeRatio = analysis.volumeRatio,
         )
     }
 

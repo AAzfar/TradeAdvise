@@ -44,6 +44,13 @@ data class DailySuggestionDto(
     val dataSource: String? = null,
     /** Crypto only: SC-registered Malaysian exchange listing it (e.g. "Luno MY"); null = not listed there. */
     val malaysiaVenue: String? = null,
+    // Daily-candle metrics behind the setup (null for sample data). Used by the checklist auto-checks.
+    val atr: Double? = null,
+    val sma20: Double? = null,
+    val sma50: Double? = null,
+    /** Average daily traded value over 20 days, in the quote currency (RM, US$, USDT). */
+    val avgDailyValue: Double? = null,
+    val volumeRatio: Double? = null,
 )
 
 /**

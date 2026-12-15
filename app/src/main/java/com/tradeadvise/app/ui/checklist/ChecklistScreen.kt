@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -66,6 +67,8 @@ import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.RuleCategory
 import com.tradeadvise.app.domain.model.ShariahStatus
 import com.tradeadvise.app.domain.trade.PositionSizingCalculator
+import com.tradeadvise.app.domain.trade.AutoStatus
+import com.tradeadvise.app.domain.trade.SignalAction
 import com.tradeadvise.app.domain.trade.TradeDirection
 import com.tradeadvise.app.ui.components.AssetClassBadge
 import com.tradeadvise.app.ui.components.AssetMetaBadges
@@ -111,6 +114,8 @@ fun ChecklistRoute(
             onStopLossChange = viewModel::onStopLossChange,
             onTakeProfitChange = viewModel::onTakeProfitChange,
             onApplySuggestedLevels = viewModel::applySuggestedLevels,
+            onApplySignal = viewModel::applySignal,
+            onRefreshMarket = viewModel::refreshMarketData,
             onRuleToggled = viewModel::onRuleToggled,
             onCategoryToggleAll = viewModel::onCategoryToggleAll,
             onNotesChange = viewModel::onNotesChange,
@@ -133,6 +138,8 @@ data class ChecklistActions(
     val onStopLossChange: (String) -> Unit,
     val onTakeProfitChange: (String) -> Unit,
     val onApplySuggestedLevels: () -> Unit,
+    val onApplySignal: () -> Unit,
+    val onRefreshMarket: () -> Unit,
     val onRuleToggled: (Long) -> Unit,
     val onCategoryToggleAll: (RuleCategory) -> Unit,
     val onNotesChange: (String) -> Unit,
@@ -181,6 +188,9 @@ fun ChecklistScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "banner") { AssetSummaryBanner(state, actions) }
+            if (!state.isManualEntry) {
+                item(key = "signal") { TradeSignalCard(state, actions) }
+            }
             item(key = "calculator") { TradeCalculatorCard(state, actions) }
             item(key = "results") { MathResultsCard(state) }
             items(state.sections, key = { it.category.name }) { section ->
@@ -391,11 +401,11 @@ private fun ChecklistRow(item: ChecklistItemUi, onToggle: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle)
+            .clickable(enabled = !item.locked, onClick = onToggle)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Checkbox(checked = item.checked, onCheckedChange = { onToggle() })
+        Checkbox(checked = item.checked, onCheckedChange = { onToggle() }, enabled = !item.locked)
         Column(Modifier.weight(1f).padding(top = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(item.rule.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f, fill = false))
@@ -407,6 +417,18 @@ private fun ChecklistRow(item: ChecklistItemUi, onToggle: () -> Unit) {
             if (item.rule.description.isNotBlank()) {
                 Text(item.rule.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            item.auto?.let { auto ->
+                val (label, color) = when (auto.status) {
+                    AutoStatus.PASS -> "Auto-verified" to ProfitGreen
+                    AutoStatus.FAIL -> "Auto-check failed" to LossRed
+                    AutoStatus.REVIEW -> "Check manually" to WarningAmber
+                }
+                Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(top = 2.dp)) {
+                    MetaBadge(label, color)
+                    Spacer(Modifier.width(6.dp))
+                    Text(auto.evidence, style = MaterialTheme.typography.bodySmall, color = color)
+                }
+            }
             if (item.rule.assetClass != null) {
                 Text(
                     "${item.rule.assetClass.label} rule",
@@ -415,6 +437,70 @@ private fun ChecklistRow(item: ChecklistItemUi, onToggle: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+// Trade signal from market data
+
+@Composable
+private fun TradeSignalCard(state: ChecklistUiState, actions: ChecklistActions) {
+    val market = state.market
+    val signal = state.signal
+    val ac = state.asset.assetClass
+    val color = when (signal?.action) {
+        SignalAction.BUY_SETUP -> ProfitGreen
+        SignalAction.WAIT -> WarningAmber
+        SignalAction.AVOID -> LossRed
+        null -> MaterialTheme.colorScheme.outline
+    }
+    SectionCard(borderColor = color.copy(alpha = 0.6f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionTitle("Trade Signal", Modifier.weight(1f))
+            if (market.isLoading) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else if (market.canRefresh) {
+                IconButton(onClick = actions.onRefreshMarket) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh live prices")
+                }
+            }
+        }
+        Text(
+            market.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (market.isLive) ProfitGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        market.error?.let { InlineNotice(it, WarningAmber, Icons.Default.Warning) }
+
+        if (signal == null) {
+            Text(
+                "Not enough market data for a signal. Refresh the watchlist to load live data.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@SectionCard
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MetaBadge(signal.action.label.uppercase(), color)
+            Spacer(Modifier.width(8.dp))
+            Text(signal.headline, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        }
+        if (signal.entry != null || signal.stopLoss != null) {
+            MetricRow(if (signal.action == SignalAction.BUY_SETUP) "Entry (last price)" else "Better entry at or below", Formatters.price(signal.entry, ac))
+            MetricRow("Stop-loss", Formatters.price(signal.stopLoss, ac), valueColor = LossRed)
+            MetricRow("Take-profit (resistance)", Formatters.price(signal.takeProfit, ac), valueColor = ProfitGreen)
+            MetricRow("Risk : Reward", Formatters.ratio(signal.riskReward), emphasize = true)
+        }
+        signal.reasons.forEach { InlineNotice(it, MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (signal.action != SignalAction.AVOID && signal.stopLoss != null) {
+            OutlinedButton(onClick = actions.onApplySignal, modifier = Modifier.fillMaxWidth()) {
+                Text(if (signal.action == SignalAction.BUY_SETUP) "Apply plan to calculator" else "Apply as limit-order plan")
+            }
+        }
+        Text(
+            "Rule-based levels from daily candles, long only. Not investment advice: the checklist gate still decides.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

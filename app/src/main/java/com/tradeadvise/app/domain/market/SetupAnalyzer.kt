@@ -27,6 +27,10 @@ data class SetupAnalysis(
     val change7dPercent: Double?,
     val volumeRatio: Double?,
     val aboveSma50: Boolean?,
+    val sma20: Double,
+    val sma50: Double?,
+    /** Average daily traded value (close x volume) over the last 20 closed days, in the quote currency. */
+    val avgDailyValue: Double,
     val catalystNote: String,
     val riskWarning: String,
 )
@@ -96,6 +100,7 @@ object SetupAnalyzer {
         val priorVolumes = closed.dropLast(1).takeLast(20).map { it.volume }
         val volumeRatio = priorVolumes.average().takeIf { it > 0.0 }?.let { lastClosed.volume / it }
         val aboveSma50 = sma50?.let { lastPrice > it }
+        val avgDailyValue = closed.takeLast(20).map { it.close * it.volume }.average()
 
         return SetupAnalysis(
             setupType = setupType,
@@ -108,6 +113,9 @@ object SetupAnalyzer {
             change7dPercent = change7d,
             volumeRatio = volumeRatio,
             aboveSma50 = aboveSma50,
+            sma20 = sma20,
+            sma50 = sma50,
+            avgDailyValue = avgDailyValue,
             catalystNote = catalystNote(change7d, volumeRatio, aboveSma50),
             riskWarning = riskWarning(lastPrice, keySupport, atr, resistanceProjected),
         )

@@ -28,3 +28,17 @@ enum class TradeStatus(val label: String) {
     EXECUTED("Executed"),
     CANCELLED("Cancelled"),
 }
+
+/**
+ * Checklist rules the app can evaluate from market data and the trade plan. Stored by name on the
+ * rule; anything else stays a manual tick.
+ */
+enum class AutoCheck {
+    RISK_CAP,
+    STOP_AT_INVALIDATION,
+    SETUP_PLAYBOOK,
+    TREND_ALIGNED,
+    LIQUIDITY,
+    SHARIAH_LIST,
+    EX_DIVIDEND,
+}

@@ -59,6 +59,14 @@ object ChecklistDestination {
     const val ARG_RESISTANCE = "resistance"
     const val ARG_SETUP = "setup"
     const val ARG_MY_VENUE = "myVenue"
+    const val ARG_ID = "id"
+    const val ARG_SETUP_TYPE = "setupType"
+    const val ARG_ATR = "atr"
+    const val ARG_SMA20 = "sma20"
+    const val ARG_SMA50 = "sma50"
+    const val ARG_AVG_DAILY_VALUE = "adv"
+    const val ARG_AS_OF = "asOf"
+    const val ARG_SOURCE = "source"
     /** Sent for crypto that is known not to be listed on a Malaysian exchange. */
     const val VENUE_NONE = "none"
 
@@ -66,6 +74,7 @@ object ChecklistDestination {
         ARG_SYMBOL, ARG_NAME, ARG_ASSET_CLASS, ARG_SHARIAH, ARG_SHARIAH_BASIS, ARG_PAYS_DIVIDEND,
         ARG_DIVIDEND_YIELD, ARG_EX_DIVIDEND, ARG_HAS_AGM, ARG_AGM_DATE, ARG_AGM_STATUS,
         ARG_PRICE, ARG_SUPPORT, ARG_RESISTANCE, ARG_SETUP, ARG_MY_VENUE,
+        ARG_ID, ARG_SETUP_TYPE, ARG_ATR, ARG_SMA20, ARG_SMA50, ARG_AVG_DAILY_VALUE, ARG_AS_OF, ARG_SOURCE,
     )
 
     val route: String = BASE + allArgs.joinToString(separator = "&", prefix = "?") { "$it={$it}" }
@@ -98,6 +107,14 @@ object ChecklistDestination {
             ARG_RESISTANCE to Formatters.plain(s.keyResistance),
             ARG_SETUP to "${s.setupType} · ${s.timeframe}",
             ARG_MY_VENUE to if (s.assetClass.isStock) null else (s.malaysiaVenue ?: VENUE_NONE),
+            ARG_ID to s.id,
+            ARG_SETUP_TYPE to s.setupType,
+            ARG_ATR to s.atr?.let(Formatters::plain),
+            ARG_SMA20 to s.sma20?.let(Formatters::plain),
+            ARG_SMA50 to s.sma50?.let(Formatters::plain),
+            ARG_AVG_DAILY_VALUE to s.avgDailyValue?.let(Formatters::plain),
+            ARG_AS_OF to s.generatedDate,
+            ARG_SOURCE to s.dataSource,
         )
         return BASE + values.entries
             .filter { it.value != null }

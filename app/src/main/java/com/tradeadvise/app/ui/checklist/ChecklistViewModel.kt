@@ -3,6 +3,7 @@ package com.tradeadvise.app.ui.checklist
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.tradeadvise.app.data.remote.crypto.CryptoSuggestionSource
 import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.ChecklistRule
 import com.tradeadvise.app.domain.model.ChecklistSnapshotItem
@@ -12,12 +13,18 @@ import com.tradeadvise.app.domain.model.TradePlanSession
 import com.tradeadvise.app.domain.model.TradeStatus
 import com.tradeadvise.app.domain.repository.ChecklistRepository
 import com.tradeadvise.app.domain.repository.TradePlanRepository
+import com.tradeadvise.app.domain.trade.AutoChecklist
+import com.tradeadvise.app.domain.trade.AutoResult
+import com.tradeadvise.app.domain.trade.AutoStatus
 import com.tradeadvise.app.domain.trade.GateInput
 import com.tradeadvise.app.domain.trade.GateResult
 import com.tradeadvise.app.domain.trade.PositionSizingCalculator
 import com.tradeadvise.app.domain.trade.TradeCalculation
 import com.tradeadvise.app.domain.trade.TradeGatekeeper
+import com.tradeadvise.app.domain.trade.MarketContext
 import com.tradeadvise.app.domain.trade.TradeInputs
+import com.tradeadvise.app.domain.trade.TradeSignal
+import com.tradeadvise.app.domain.trade.TradeSignalEngine
 import com.tradeadvise.app.ui.navigation.ChecklistDestination as Args
 import com.tradeadvise.app.ui.util.Formatters
 import com.tradeadvise.app.ui.util.toAmountOrNull
@@ -63,6 +70,41 @@ data class AssetContext(
     val malaysiaVenue: String? = null,
     /** True when the suggestion told us where (or whether) the coin trades in Malaysia. */
     val venueKnown: Boolean = false,
+    /** Watchlist id (e.g. CR-BTCUSDT); null for a manual entry. */
+    val suggestionId: String? = null,
+    val setupType: String? = null,
+    val atr: Double? = null,
+    val sma20: Double? = null,
+    val sma50: Double? = null,
+    val avgDailyValue: Double? = null,
+    /** Date of the candles behind the levels. */
+    val asOf: String? = null,
+    /** Data provider; null = sample data. */
+    val dataSource: String? = null,
+) {
+    fun toMarketContext() = MarketContext(
+        assetClass = assetClass,
+        shariahStatus = shariahStatus,
+        shariahBasis = shariahBasis,
+        lastPrice = referencePrice,
+        setupType = setupType,
+        keySupport = keySupport,
+        keyResistance = keyResistance,
+        atr = atr,
+        sma20 = sma20,
+        sma50 = sma50,
+        avgDailyValue = avgDailyValue,
+        exDividendDate = exDividendDate,
+    )
+}
+
+/** Where the numbers on screen come from, and whether a live refresh is running. */
+data class MarketDataUi(
+    val label: String,
+    val isLive: Boolean = false,
+    val canRefresh: Boolean = false,
+    val isLoading: Boolean = false,
+    val error: String? = null,
 )
 
 data class TradeForm(
@@ -89,7 +131,15 @@ data class TradeForm(
     }
 }
 
-data class ChecklistItemUi(val rule: ChecklistRule, val checked: Boolean)
+data class ChecklistItemUi(
+    val rule: ChecklistRule,
+    val checked: Boolean,
+    /** Result of the rule's auto-check; null for a manual rule. */
+    val auto: AutoResult? = null,
+) {
+    /** PASS and FAIL come from data and can't be toggled; REVIEW falls back to a manual tick. */
+    val locked: Boolean get() = auto != null && auto.status != AutoStatus.REVIEW
+}
 
 data class ChecklistSection(val category: RuleCategory, val items: List<ChecklistItemUi>) {
     val checkedCount: Int get() = items.count { it.checked }
@@ -103,6 +153,8 @@ data class ChecklistUiState(
     val calculation: TradeCalculation = TradeCalculation(),
     val gate: GateResult,
     val isSaving: Boolean = false,
+    val signal: TradeSignal? = null,
+    val market: MarketDataUi = MarketDataUi(label = ""),
 ) {
     val asset: AssetContext get() = form.asset
 }
@@ -118,6 +170,7 @@ class ChecklistViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val checklistRepository: ChecklistRepository,
     private val tradePlanRepository: TradePlanRepository,
+    private val cryptoSource: CryptoSuggestionSource,
     private val clock: Clock,
 ) : ViewModel() {
 
@@ -132,6 +185,7 @@ class ChecklistViewModel @Inject constructor(
     )
     private val checkedRuleIds = MutableStateFlow<Set<Long>>(emptySet())
     private val isSaving = MutableStateFlow(false)
+    private val market = MutableStateFlow(initialMarketUi(initialAsset))
 
     private val rules: Flow<List<ChecklistRule>> = form
         .map { it.asset.assetClass }
@@ -141,13 +195,71 @@ class ChecklistViewModel @Inject constructor(
     private val _events = Channel<ChecklistEvent>(Channel.BUFFERED)
     val events: Flow<ChecklistEvent> = _events.receiveAsFlow()
 
-    val uiState: StateFlow<ChecklistUiState> = combine(form, rules, checkedRuleIds, isSaving) { f, r, checked, saving ->
-        buildState(f, r, checked, saving)
+    val uiState: StateFlow<ChecklistUiState> = combine(form, rules, checkedRuleIds, isSaving, market) { f, r, checked, saving, m ->
+        buildState(f, r, checked, saving, m)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = buildState(form.value, emptyList(), emptySet(), false),
+        initialValue = buildState(form.value, emptyList(), emptySet(), false, market.value),
     )
+
+    init {
+        if (market.value.canRefresh) refreshMarketData()
+    }
+
+    // Live market data
+
+    /** Crypto only: re-reads this coin's daily candles and the latest price from its exchange. */
+    fun refreshMarketData() {
+        val id = form.value.asset.suggestionId ?: return
+        if (!market.value.canRefresh || market.value.isLoading) return
+        market.update { it.copy(isLoading = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val fresh = cryptoSource.fetchOne(id, LocalDate.now(clock))
+                form.update { f ->
+                    f.copy(
+                        asset = f.asset.copy(
+                            referencePrice = fresh.referencePrice,
+                            keySupport = fresh.keySupport,
+                            keyResistance = fresh.keyResistance,
+                            setupType = fresh.setupType,
+                            setupLabel = "${fresh.setupType} · ${fresh.timeframe}",
+                            atr = fresh.atr,
+                            sma20 = fresh.sma20,
+                            sma50 = fresh.sma50,
+                            avgDailyValue = fresh.avgDailyValue,
+                            asOf = fresh.generatedDate,
+                            dataSource = fresh.dataSource,
+                        ),
+                    )
+                }
+                market.value = MarketDataUi(
+                    label = "Live · ${fresh.dataSource} · updated ${Formatters.time(clock.millis())}",
+                    isLive = true,
+                    canRefresh = true,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                market.update {
+                    it.copy(isLoading = false, error = "Couldn't load live prices (${e.message ?: "network error"}). Showing the watchlist snapshot.")
+                }
+            }
+        }
+    }
+
+    /** Copies the suggested plan into the calculator. The user can still edit every number. */
+    fun applySignal() {
+        val signal = uiState.value.signal ?: return
+        form.update { f ->
+            f.copy(
+                entry = signal.entry?.let(Formatters::plain) ?: f.entry,
+                stopLoss = signal.stopLoss?.let(Formatters::plain) ?: f.stopLoss,
+                takeProfit = signal.takeProfit?.let(Formatters::plain) ?: f.takeProfit,
+            )
+        }
+    }
 
     // Trade calculator inputs
 
@@ -207,10 +319,15 @@ class ChecklistViewModel @Inject constructor(
 
     // Checklist
 
-    fun onRuleToggled(ruleId: Long) = checkedRuleIds.update { if (ruleId in it) it - ruleId else it + ruleId }
+    fun onRuleToggled(ruleId: Long) {
+        val item = uiState.value.sections.flatMap { it.items }.firstOrNull { it.rule.id == ruleId }
+        if (item?.locked == true) return
+        checkedRuleIds.update { if (ruleId in it) it - ruleId else it + ruleId }
+    }
 
     fun onCategoryToggleAll(category: RuleCategory) {
-        val ids = uiState.value.sections.firstOrNull { it.category == category }?.items?.map { it.rule.id }.orEmpty()
+        val ids = uiState.value.sections.firstOrNull { it.category == category }?.items
+            ?.filterNot { it.locked }?.map { it.rule.id }.orEmpty()
         if (ids.isEmpty()) return
         checkedRuleIds.update { current -> if (current.containsAll(ids)) current - ids.toSet() else current + ids }
     }
@@ -254,11 +371,31 @@ class ChecklistViewModel @Inject constructor(
         }
     }
 
-    private fun buildState(f: TradeForm, rules: List<ChecklistRule>, checked: Set<Long>, saving: Boolean): ChecklistUiState {
+    private fun buildState(
+        f: TradeForm,
+        rules: List<ChecklistRule>,
+        checked: Set<Long>,
+        saving: Boolean,
+        marketUi: MarketDataUi,
+    ): ChecklistUiState {
         val inputs = f.toInputs()
         val calculation = PositionSizingCalculator.calculate(inputs)
-        // Only ids of rules currently shown count (rules may have been deleted in Settings).
-        val validChecked = checked.intersect(rules.map { it.id }.toSet())
+        val today = LocalDate.now(clock)
+        val marketContext = f.asset.toMarketContext()
+        val autoResults = rules.mapNotNull { rule ->
+            rule.autoCheck?.let { rule.id to AutoChecklist.evaluate(it, marketContext, inputs, calculation, today) }
+        }.toMap()
+        // Data decides PASS/FAIL rules; manual ticks count for the rest (rules may have been deleted in Settings).
+        val validChecked = rules.filter { rule ->
+            when (autoResults[rule.id]?.status) {
+                AutoStatus.PASS -> true
+                AutoStatus.FAIL -> false
+                AutoStatus.REVIEW, null -> rule.id in checked
+            }
+        }.map { it.id }.toSet()
+        val autoFailures = rules
+            .filter { it.isMandatory && autoResults[it.id]?.status == AutoStatus.FAIL }
+            .map { "${it.title}. ${autoResults.getValue(it.id).evidence}" }
         val gate = TradeGatekeeper.evaluate(
             GateInput(
                 symbol = f.asset.symbol,
@@ -270,14 +407,17 @@ class ChecklistViewModel @Inject constructor(
                 calculation = calculation,
                 rules = rules,
                 checkedRuleIds = validChecked,
-                today = LocalDate.now(clock),
+                today = today,
                 availabilityWarning = f.asset.availabilityWarning(),
+                autoFailures = autoFailures,
             ),
         )
         val sections = rules
             .groupBy { it.category }
             .toSortedMap(compareBy { it.ordinal })
-            .map { (category, list) -> ChecklistSection(category, list.map { ChecklistItemUi(it, it.id in validChecked) }) }
+            .map { (category, list) ->
+                ChecklistSection(category, list.map { ChecklistItemUi(it, it.id in validChecked, autoResults[it.id]) })
+            }
 
         return ChecklistUiState(
             form = f,
@@ -286,8 +426,21 @@ class ChecklistViewModel @Inject constructor(
             calculation = calculation,
             gate = gate,
             isSaving = saving,
+            signal = if (isManualEntry) null else TradeSignalEngine.suggest(marketContext),
+            market = marketUi,
         )
     }
+}
+
+private fun initialMarketUi(a: AssetContext): MarketDataUi {
+    val canRefresh = a.assetClass == AssetClass.CRYPTO && a.suggestionId?.startsWith("CR-") == true
+    val label = when {
+        a.symbol.isBlank() -> "Manual entry: no market data"
+        a.dataSource == null -> "Sample data: refresh the watchlist for live prices"
+        a.assetClass.isStock -> "Last close ${a.asOf?.let(Formatters::isoDate).orEmpty()} · ${a.dataSource} (no intraday stock quotes)"
+        else -> "${a.dataSource} daily candles ${a.asOf?.let(Formatters::isoDate).orEmpty()}"
+    }
+    return MarketDataUi(label = label.trim(), canRefresh = canRefresh)
 }
 
 private fun ChecklistUiState.toSession(status: TradeStatus, now: Long): TradePlanSession {
@@ -315,7 +468,15 @@ private fun ChecklistUiState.toSession(status: TradeStatus, now: Long): TradePla
         status = status,
         notes = form.notes.trim(),
         checklistSnapshot = sections.flatMap { section ->
-            section.items.map { ChecklistSnapshotItem(it.rule.title, it.rule.category, it.rule.isMandatory, it.checked) }
+            section.items.map {
+                ChecklistSnapshotItem(
+                    title = it.rule.title,
+                    category = it.rule.category,
+                    isMandatory = it.rule.isMandatory,
+                    isChecked = it.checked,
+                    autoEvidence = if (it.locked) it.auto?.evidence else null,
+                )
+            }
         },
         createdAt = now,
     )
@@ -348,6 +509,14 @@ private fun SavedStateHandle.toAssetContext(): AssetContext {
         setupLabel = str(Args.ARG_SETUP),
         malaysiaVenue = str(Args.ARG_MY_VENUE)?.takeIf { it != Args.VENUE_NONE },
         venueKnown = str(Args.ARG_MY_VENUE) != null,
+        suggestionId = str(Args.ARG_ID),
+        setupType = str(Args.ARG_SETUP_TYPE),
+        atr = str(Args.ARG_ATR)?.toDoubleOrNull(),
+        sma20 = str(Args.ARG_SMA20)?.toDoubleOrNull(),
+        sma50 = str(Args.ARG_SMA50)?.toDoubleOrNull(),
+        avgDailyValue = str(Args.ARG_AVG_DAILY_VALUE)?.toDoubleOrNull(),
+        asOf = str(Args.ARG_AS_OF),
+        dataSource = str(Args.ARG_SOURCE),
     )
 }
 
