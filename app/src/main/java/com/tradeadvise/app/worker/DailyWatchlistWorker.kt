@@ -13,26 +13,38 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.tradeadvise.app.domain.repository.WatchlistRepository
+import com.tradeadvise.app.domain.trade.MorningDigest
+import com.tradeadvise.app.notifications.AlertPreferences
+import com.tradeadvise.app.notifications.Notifier
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 
-/** Refreshes the cached daily watchlist once a day, before the Bursa pre-open session. */
+/**
+ * Refreshes the cached daily watchlist once a day, before the Bursa pre-open session, then sends the
+ * morning notification of today's buy setups (if it's switched on and there is at least one).
+ */
 @HiltWorker
 class DailyWatchlistWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted params: WorkerParameters,
     private val repository: WatchlistRepository,
+    private val prefs: AlertPreferences,
+    private val notifier: Notifier,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = try {
         val result = repository.refresh()
         Log.i(TAG, "Daily watchlist refreshed with ${result.count} suggestions")
         result.warnings.forEach { Log.w(TAG, it) }
+        if (prefs.morningDigest.value) {
+            MorningDigest.build(repository.observeSuggestions().first())?.let(notifier::showDailyPicks)
+        }
         Result.success(workDataOf(KEY_COUNT to result.count))
     } catch (e: CancellationException) {
         throw e

@@ -9,6 +9,7 @@ import com.tradeadvise.app.domain.repository.RefreshResult
 import com.tradeadvise.app.domain.repository.WatchlistRepository
 import com.tradeadvise.app.domain.trade.PickRank
 import com.tradeadvise.app.domain.trade.PickRanker
+import com.tradeadvise.app.notifications.AlertPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,7 +108,14 @@ fun List<DailySuggestion>.filterAndRank(filters: WatchlistFilters, ranks: Map<St
 @HiltViewModel
 class WatchlistViewModel @Inject constructor(
     private val repository: WatchlistRepository,
+    private val alertPreferences: AlertPreferences,
 ) : ViewModel() {
+
+    /** Alert switches, shown in the bell dialog. */
+    val morningDigest: StateFlow<Boolean> = alertPreferences.morningDigest
+    val planAlerts: StateFlow<Boolean> = alertPreferences.planAlerts
+    fun onMorningDigestChanged(on: Boolean) = alertPreferences.setMorningDigest(on)
+    fun onPlanAlertsChanged(on: Boolean) = alertPreferences.setPlanAlerts(on)
 
     private val filters = MutableStateFlow(WatchlistFilters())
     private val refreshing = MutableStateFlow(false)

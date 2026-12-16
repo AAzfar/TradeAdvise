@@ -94,6 +94,9 @@ interface TradePlanSessionDao {
     @Query("SELECT * FROM trade_plan_sessions ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<TradePlanSessionEntity>>
 
+    @Query("SELECT * FROM trade_plan_sessions")
+    suspend fun getAll(): List<TradePlanSessionEntity>
+
     @Insert
     suspend fun insert(session: TradePlanSessionEntity): Long
 

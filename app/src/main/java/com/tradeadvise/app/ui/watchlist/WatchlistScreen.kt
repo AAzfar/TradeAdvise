@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
@@ -44,6 +45,9 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,8 +79,21 @@ fun WatchlistRoute(
     viewModel: WatchlistViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val morningDigest by viewModel.morningDigest.collectAsStateWithLifecycle()
+    val planAlerts by viewModel.planAlerts.collectAsStateWithLifecycle()
+    var showAlerts by rememberSaveable { mutableStateOf(false) }
+    if (showAlerts) {
+        AlertSettingsDialog(
+            morningDigest = morningDigest,
+            planAlerts = planAlerts,
+            onMorningDigestChanged = viewModel::onMorningDigestChanged,
+            onPlanAlertsChanged = viewModel::onPlanAlertsChanged,
+            onDismiss = { showAlerts = false },
+        )
+    }
     WatchlistScreen(
         state = state,
+        onAlertsClick = { showAlerts = true },
         onPicksOnlySelected = viewModel::onPicksOnlySelected,
         onMarketSelected = viewModel::onMarketSelected,
         onShariahOnlyToggled = viewModel::onShariahOnlyToggled,
@@ -95,6 +112,7 @@ fun WatchlistRoute(
 @Composable
 fun WatchlistScreen(
     state: WatchlistUiState,
+    onAlertsClick: () -> Unit,
     onPicksOnlySelected: (Boolean) -> Unit,
     onMarketSelected: (MarketFilter) -> Unit,
     onShariahOnlyToggled: () -> Unit,
@@ -141,6 +159,9 @@ fun WatchlistScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onAlertsClick) {
+                        Icon(Icons.Default.Notifications, contentDescription = "Alert settings")
+                    }
                     if (state.isRefreshing) {
                         CircularProgressIndicator(Modifier.size(20.dp).padding(end = 4.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(12.dp))

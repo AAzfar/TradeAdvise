@@ -23,6 +23,7 @@ An Android app that enforces trading discipline for **Bursa Malaysia stocks, US 
   - the position size is above zero
 
   A plan that fails can still be saved as a **draft**, which lowers your discipline rate.
+- **Alerts.** The bell on the watchlist turns two notifications on or off. **Morning buy setups:** after the 08:00 refresh, how many buy setups there are and the top 3 (nothing on a day with none). **Plan price alerts:** for approved and executed plans, entry reached, stop hit and target reached, each sent once per plan. Crypto plans are checked about every 15 minutes against the latest trade; stock plans use the last close from the watchlist, so they're checked after each refresh, and a stock that isn't on the watchlist can't be checked. The app asks for notification permission once on first launch (Android 13+); the bell dialog offers it again.
 - **Trade journal.** Shows every plan with its sizing, R:R, the Shariah, dividend and AGM labels recorded when it was logged, and the checklist as it was ticked. The header shows total plans, average planned R:R and **discipline rate**, which is the share of plans where every mandatory item was ticked. You can mark a plan executed, cancel it or delete it.
 - **Checklist rules.** Universal rules plus extra rules for each market, grouped into Risk & Sizing, Setup & Liquidity, Catalysts & Discipline, and Shariah & Corporate Events. You can add, edit, delete and reorder rules, switch mandatory on or off, and reset to the defaults.
 - **Daily background refresh.** A WorkManager job refreshes the watchlist every day at 08:00 local time, before Bursa's pre-open. It needs a network connection and retries with backoff if it fails.
@@ -82,6 +83,17 @@ export JAVA_HOME=/path/to/jdk-17
 ```
 
 Or open the project in Android Studio and run the `app` configuration.
+
+### Debug APK from GitHub
+
+`.github/workflows/debug-apk.yml` runs the unit tests and builds the debug APK on every push to `main` that touches the app, then publishes it as the **debug-latest** pre-release. The download link never changes:
+
+```
+https://github.com/OWNER/REPO/releases/download/debug-latest/app-debug.apk
+```
+
+- **Signing.** Android installs an update over the existing app only if both are signed with the same key. Put your local debug key in the `DEBUG_KEYSTORE_BASE64` secret so GitHub builds and local builds match: `base64 -w0 ~/.android/debug.keystore | gh secret set DEBUG_KEYSTORE_BASE64`. Without it, each build gets a new key and the phone must uninstall the app (deleting its journal) first.
+- **Data.** The build uses the public stock feed (`vars.STOCK_FEED_URL`, or the `feed` branch of `FEED_REPO` or this repo). It never includes an FMP key, because anyone who downloads a public release can extract it.
 
 ## Live crypto data (Binance / Bitget)
 
