@@ -9,7 +9,9 @@ import com.tradeadvise.app.domain.model.ShariahStatus
 import com.tradeadvise.app.domain.repository.RefreshResult
 import com.tradeadvise.app.domain.repository.WatchlistRepository
 import com.tradeadvise.app.domain.trade.PickRank
+import com.tradeadvise.app.domain.trade.FeedFreshness
 import com.tradeadvise.app.domain.trade.PickRanker
+import com.tradeadvise.app.domain.trade.StaleMarket
 import com.tradeadvise.app.domain.trade.TrackRecord
 import com.tradeadvise.app.notifications.AlertPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Clock
 import javax.inject.Inject
 
 enum class MarketFilter(val label: String, val assetClass: AssetClass?) {
@@ -58,6 +61,8 @@ data class WatchlistUiState(
     val generatedDate: String? = null,
     val lastFetchedAt: Long? = null,
     val errorMessage: String? = null,
+    /** Stock markets whose feed stopped updating (see [FeedFreshness]). */
+    val staleMarkets: List<StaleMarket> = emptyList(),
 )
 
 /** Pure filter logic: dividend and AGM filters naturally exclude crypto (stock-only metadata). */
@@ -112,6 +117,7 @@ class WatchlistViewModel @Inject constructor(
     private val repository: WatchlistRepository,
     private val alertPreferences: AlertPreferences,
     private val trackRecordStore: TrackRecordStore,
+    private val clock: Clock,
 ) : ViewModel() {
 
     /** How buy setups have done over the past year (weekly ranking check); null until one is available. */
@@ -145,6 +151,7 @@ class WatchlistViewModel @Inject constructor(
             generatedDate = all.maxOfOrNull { it.generatedDate },
             lastFetchedAt = all.maxOfOrNull { it.fetchedAt }?.takeIf { it > 0L },
             errorMessage = err,
+            staleMarkets = FeedFreshness.staleMarkets(all, clock.instant()),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WatchlistUiState())
 

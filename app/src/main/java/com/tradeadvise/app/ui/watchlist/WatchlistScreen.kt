@@ -62,7 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tradeadvise.app.domain.model.DailySuggestion
+import com.tradeadvise.app.domain.trade.FeedFreshness
 import com.tradeadvise.app.domain.trade.PickRank
+import com.tradeadvise.app.domain.trade.StaleMarket
 import com.tradeadvise.app.domain.trade.TrackRecord
 import com.tradeadvise.app.domain.trade.TrackRecordText
 import com.tradeadvise.app.ui.components.AssetClassBadge
@@ -205,6 +207,9 @@ fun WatchlistScreen(
                         onClearQuery = onClearQuery,
                     )
                 }
+                if (state.staleMarkets.isNotEmpty()) {
+                    item(key = "stale-feed") { StaleFeedWarning(state.staleMarkets) }
+                }
                 if (trackRecord != null && !state.filters.isSearching) {
                     item(key = "track-record") { TrackRecordLine(trackRecord) }
                 }
@@ -244,6 +249,33 @@ fun WatchlistScreen(
                 }
             }
             PullToRefreshContainer(state = pullState, modifier = Modifier.align(Alignment.TopCenter))
+        }
+    }
+}
+
+/** The daily stock feed stopped updating: its prices and setups are out of date. */
+@Composable
+private fun StaleFeedWarning(stale: List<StaleMarket>) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = WarningAmber.copy(alpha = 0.15f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Default.Warning, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(20.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    stale.joinToString(" ") { FeedFreshness.message(it) },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "The daily stock feed may have stopped updating, so these prices and setups are out of date. " +
+                        "Pull to refresh; if it stays, check the Daily stock feed workflow on GitHub. " +
+                        "A market holiday can also cause this.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
