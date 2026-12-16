@@ -2,6 +2,7 @@ package com.tradeadvise.app.ui.watchlist
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.tradeadvise.app.data.repository.TrackRecordStore
 import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.DailySuggestion
 import com.tradeadvise.app.domain.model.ShariahStatus
@@ -9,6 +10,7 @@ import com.tradeadvise.app.domain.repository.RefreshResult
 import com.tradeadvise.app.domain.repository.WatchlistRepository
 import com.tradeadvise.app.domain.trade.PickRank
 import com.tradeadvise.app.domain.trade.PickRanker
+import com.tradeadvise.app.domain.trade.TrackRecord
 import com.tradeadvise.app.notifications.AlertPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -109,7 +111,11 @@ fun List<DailySuggestion>.filterAndRank(filters: WatchlistFilters, ranks: Map<St
 class WatchlistViewModel @Inject constructor(
     private val repository: WatchlistRepository,
     private val alertPreferences: AlertPreferences,
+    private val trackRecordStore: TrackRecordStore,
 ) : ViewModel() {
+
+    /** How buy setups have done over the past year (weekly ranking check); null until one is available. */
+    val trackRecord: StateFlow<TrackRecord?> = trackRecordStore.record
 
     /** Alert switches, shown in the bell dialog. */
     val morningDigest: StateFlow<Boolean> = alertPreferences.morningDigest
@@ -154,9 +160,13 @@ class WatchlistViewModel @Inject constructor(
     init {
         // First launch shows the offline seed instantly, then swaps in live data when reachable.
         runRefresh { repository.refreshIfStale(STALE_AFTER_MS) }
+        viewModelScope.launch { trackRecordStore.refresh() }
     }
 
-    fun refresh() = runRefresh { repository.refresh() }
+    fun refresh() {
+        runRefresh { repository.refresh() }
+        viewModelScope.launch { trackRecordStore.refresh() }
+    }
 
     private fun runRefresh(block: suspend () -> RefreshResult?) {
         if (refreshing.value) return

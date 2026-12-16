@@ -13,6 +13,7 @@ val localProps = Properties().apply {
 }
 val fmpApiKey: String = (localProps.getProperty("fmp.apiKey") ?: System.getenv("FMP_API_KEY") ?: "").trim()
 val stockFeedUrl: String = (localProps.getProperty("stocks.feedUrl") ?: System.getenv("STOCK_FEED_URL") ?: "").trim()
+val trackRecordUrl: String = (localProps.getProperty("stocks.trackRecordUrl") ?: System.getenv("TRACK_RECORD_URL") ?: "").trim()
 
 android {
     namespace = "com.tradeadvise.app"
@@ -39,6 +40,9 @@ android {
         buildConfigField("String", "FMP_API_KEY", "\"$fmpApiKey\"")
         // Daily Bursa + US feed published by .github/workflows/stock-feed.yml (stocks.feedUrl=...).
         buildConfigField("String", "STOCK_FEED_URL", "\"$stockFeedUrl\"")
+        // Buy-setup track record from .github/workflows/rank-check.yml (stocks.trackRecordUrl=...).
+        // Blank: derived from the feed URL (same repo, history branch); see TrackRecordParser.resolveUrl.
+        buildConfigField("String", "TRACK_RECORD_URL", "\"$trackRecordUrl\"")
     }
 
     signingConfigs {

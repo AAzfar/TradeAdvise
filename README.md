@@ -8,7 +8,8 @@ An Android app that enforces trading discipline for **Bursa Malaysia stocks, US 
 
 - **Daily watchlist.** Trade setups for each market, with filter chips for market (All / Bursa / US / Crypto) and attributes (Shariah Only, Dividend Stocks, AGM Announced). Each card shows a Shariah badge, the setup type and timeframe, support and resistance, a catalyst and a risk warning. Stock cards also show the dividend yield, ex-dividend date and AGM date. Pull down to refresh, or tap the refresh icon.
 - **Search.** The box above the filters finds a stock or coin by symbol, name or Bursa code (for example `BTC`, `Tenaga` or `5347`). A search covers every tracked asset, not only today's picks, so you can look up something with no setup today; the market and Shariah/dividend/AGM filters still apply. Exact symbol matches come first, then symbols that start with the text, then names, with the ranking breaking ties.
-- **Ranked picks.** The watchlist is ordered from the most to the least attractive setup, with Bursa, US and crypto mixed together. Each card shows its rank, a **Buy setup** or **Wait** label, the 0–3 setup score, reward:risk and upside. Buy setups come first: these are the cards the checklist's trade signal would call a buy (trigger, uptrend, stop within 3 ATR, R:R of at least 1:2). The rest are ordered by score × 2 + R:R (capped at 4), +1 for a trigger, +0.5 for Shariah-compliant, −0.5 for a projected target. The ranking measures how clean a setup is, not expected profit. See `domain/trade/PickRanking.kt`.
+- **Ranked picks.** The watchlist is ordered from the most to the least attractive setup, with Bursa, US and crypto mixed together. Each card shows its rank, a **Buy setup** or **Wait** label, the 0–3 setup score, reward:risk and upside. Buy setups come first: these are the cards the checklist's trade signal would call a buy (trigger, uptrend, stop within 3 ATR, R:R of at least 1:1.5). Within each group, cards are ordered by score × 2 + R:R (capped at 4), +1 for a trigger, +0.5 for Shariah-compliant, −0.5 for a projected target and −2 for a breakout (breakouts did worst in the backtest). The ranking measures how clean a setup is, not expected profit. See `domain/trade/PickRanking.kt`.
+- **Track record.** Above the cards, one line says how buy setups have done over the past year, for example "Buy setups have averaged −0.02R per trade over the past year (backtest, 995 trades)", with the share that hit target or were stopped and the result per market. It's green when the average is above zero and amber otherwise. It comes from the weekly Ranking check (see below), is cached for offline use, and is before trading costs. If the check ran with a different stop or R:R rule than the app uses, the line says so.
 - **Pre-trade checklist gatekeeper.** A summary banner shows the asset's Shariah, dividend and AGM details. A calculator takes capital, risk % (slider), entry, stop-loss and take-profit, and shows the results live:
   - Risk amount = capital × risk % / 100
   - Position size = risk amount / |entry − stop|. Bursa sizes round down to 100-share board lots. US sizes round down to 4 decimal places and crypto sizes to 6.
@@ -18,7 +19,7 @@ An Android app that enforces trading discipline for **Bursa Malaysia stocks, US 
   - every mandatory checklist item is ticked
   - the stop-loss is not equal to entry
   - risk is 2% or less
-  - R:R is at least 1:2
+  - R:R is at least 1:1.5
   - the take-profit is on the profit side
   - the position size is above zero
 
@@ -229,9 +230,14 @@ python build_feed.py --out out/daily_suggestions.json
 
 Recorded history needs a few weeks to mean anything. For an answer now, run **Ranking check** by hand with `backtest_days` (for example 60): it rebuilds past picks from price history and writes `history/backtest.md`. The backtest uses today's universe and Shariah list, so it's slightly optimistic. Crypto isn't included, because it's ranked on the phone.
 
+The weekly run also backtests the last 250 trading days and writes `history/track_record.json`, which the watchlist's track-record line reads. It counts buy setups only, one open position per stock at a time. The app finds it next to the feed (`…/history/track_record.json` on the same repo); set `stocks.trackRecordUrl` in `local.properties` to override, for example when the feed is published to a separate repo. The repo must be public for the phone to read it.
+
+The current stop (0.5 × ATR) and minimum R:R (1:1.5) were chosen from a 250-day backtest (Dec 2025 – Nov 2026, before costs): buy setups averaged −0.08R with the old 0.25 × ATR stop and 1:2 minimum, and −0.02R with the new rule. Bursa was negative under every rule tried, and the last quarter was a falling market. That is not an edge: treat the ranking as a filter for clean setups, not a profit forecast.
+
 ```bash
 cd pipeline
 python evaluate_ranking.py --backtest-days 60 --out out/backtest.md
+python evaluate_ranking.py --backtest-days 250 --out out/backtest.md --track-record out/track_record.json
 python evaluate_ranking.py --history ../history --out out/report.md
 ```
 
@@ -242,11 +248,11 @@ Opening the checklist from a watchlist card loads market data for that counter o
 - **Stocks:** the last close from the daily stock feed. The phone has no intraday stock quotes, so the screen labels the data "Last close".
 
 **Trade signal.** A rule-based, long-only plan:
-- **Buy setup:** a breakout, pullback or support bounce in an uptrend, with at least 1:2 reward to resistance from the current price.
-- **Wait:** no trigger, no uptrend, the stop would be too far, or the reward is too small. The card shows the better entry that would give 1:2, and never an entry above the market.
+- **Buy setup:** a breakout, pullback or support bounce in an uptrend, with at least 1:1.5 reward to resistance from the current price.
+- **Wait:** no trigger, no uptrend, the stop would be too far, or the reward is too small. The card shows the better entry that would give 1:1.5, and never an entry above the market.
 - **Avoid:** not Shariah-compliant.
 
-The stop sits 0.25 × ATR below support and the target at resistance. Prices are rounded to valid ticks (Bursa tick sizes, cents, or 5 significant figures for crypto). **Apply** copies the plan into the calculator, where every number can still be edited. The signal never approves a trade: the checklist gate does.
+The stop sits 0.5 × ATR below support and the target at resistance. Prices are rounded to valid ticks (Bursa tick sizes, cents, or 5 significant figures for crypto). **Apply** copies the plan into the calculator, where every number can still be edited. The signal never approves a trade: the checklist gate does.
 
 **Auto-checks.** These default rules are evaluated from data, and the evidence is shown under each one:
 

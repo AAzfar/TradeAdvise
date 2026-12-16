@@ -15,12 +15,14 @@ from typing import Optional
 
 from . import setup_analyzer as sa
 
-STOP_BUFFER_ATR = 0.25
+# 0.5 × ATR stop and a 1:1.5 minimum: chosen from the 250-day backtest (see README, "Does the ranking work?").
+STOP_BUFFER_ATR = 0.5
 MAX_STOP_DISTANCE_ATR = 3.0
-MIN_RISK_REWARD = 2.0
+MIN_RISK_REWARD = 1.5
 NEAR_SUPPORT_ATR = 1.5
 VOLUME_SURGE_RATIO = 1.5
 RR_CAP = 4.0
+BREAKOUT_PENALTY = 2.0  # breakouts did worst in the backtest, so they rank lower
 
 
 @dataclass(frozen=True)
@@ -32,7 +34,7 @@ class Rank:
     actionable: bool
     target_projected: bool
     points: float
-    stop: float  # support − 0.25 × ATR, unrounded: the level outcomes are tested against
+    stop: float  # support − STOP_BUFFER_ATR × ATR, unrounded: the level outcomes are tested against
     target: float  # resistance
 
 
@@ -116,6 +118,7 @@ def rank(suggestions: list[dict]) -> dict[str, Rank]:
             + (1.0 if trigger else 0.0)
             + (0.5 if s.get("shariahStatus") == "SHARIAH_COMPLIANT" else 0.0)
             - (0.5 if projected else 0.0)
+            - (BREAKOUT_PENALTY if s.get("setupType") == sa.SETUP_BREAKOUT else 0.0)
         )
         rated.append((s, sc, rr, upside, is_buy_setup(s), projected, points, stop))
 

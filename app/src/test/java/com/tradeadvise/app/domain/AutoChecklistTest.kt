@@ -90,7 +90,7 @@ class AutoChecklistTest {
         val s = TradeSignalEngine.suggest(market())!!
         assertEquals(SignalAction.BUY_SETUP, s.action)
         assertEquals(4.10, s.entry!!, 1e-9)
-        assertEquals(3.98, s.stopLoss!!, 1e-9) // 4.00 - 0.25 x 0.08, on the 0.01 tick
+        assertEquals(3.96, s.stopLoss!!, 1e-9) // 4.00 - 0.5 x 0.08, on the 0.01 tick
         assertEquals(4.80, s.takeProfit!!, 1e-9)
         assertTrue(s.riskReward!! >= PositionSizingCalculator.MIN_RISK_REWARD)
     }

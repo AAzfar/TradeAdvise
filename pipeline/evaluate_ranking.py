@@ -8,6 +8,9 @@ Two modes:
     # Backtest: rebuild the picks of the last N trading days from price history, then test them.
     python evaluate_ranking.py --backtest-days 60 --out out/backtest.md
 
+    # Either mode can also write the buy-setup track record the app shows on the watchlist.
+    python evaluate_ranking.py --backtest-days 250 --out out/backtest.md --track-record out/track_record.json
+
 The backtest gives an answer today but is biased upward a little: it uses today's universe (top 200
 Bursa counters, S&P 500 members) and today's Shariah list, so stocks that dropped out are missing.
 The recorded history has no such bias, but needs weeks to build up.
@@ -17,6 +20,7 @@ from __future__ import annotations
 import argparse
 from bisect import bisect_right
 import csv
+import json
 import logging
 import os
 import sys
@@ -32,7 +36,7 @@ HERE = Path(__file__).resolve().parent
 log = logging.getLogger("evaluate_ranking")
 
 NOTES = [
-    f"Each pick is bought at its pick-date close, with the app's stop (support − 0.25 × ATR) and target "
+    f"Each pick is bought at its pick-date close, with the app's stop (support − {ranking.STOP_BUFFER_ATR:g} × ATR) and target "
     f"(resistance). Exits: the first level hit within {outcomes.HORIZON} trading days, otherwise that day's close.",
     "A day that touches both levels counts as stopped out; a gap through a level exits at the open.",
     "R = result ÷ planned risk. Avg R above 0 means the group made money on average.",
@@ -132,11 +136,37 @@ def backtest_picks(days: int) -> tuple[list[Pick], dict[str, feed.PriceHistory]]
     return picks, histories
 
 
+TRACK_RECORD_SCHEMA = 1
+
+
+def track_record_json(results: list, source: str, trading_days: int, generated: datetime) -> dict:
+    """What the app's watchlist shows: buy-setup results, one position per stock at a time."""
+    tr = outcomes.track_record(results)
+    return {
+        "schemaVersion": TRACK_RECORD_SCHEMA,
+        "generatedAt": generated.isoformat(timespec="seconds"),
+        "source": source,
+        "rule": {
+            "stopBufferAtr": ranking.STOP_BUFFER_ATR,
+            "minRiskReward": ranking.MIN_RISK_REWARD,
+            "breakoutPenalty": ranking.BREAKOUT_PENALTY,
+        },
+        "from": tr["from"].isoformat() if tr["from"] else None,
+        "to": tr["to"].isoformat() if tr["to"] else None,
+        "tradingDays": trading_days,
+        "horizonDays": outcomes.HORIZON,
+        "buySetups": tr["buySetups"],
+        "byMarket": tr["byMarket"],
+        "includesCosts": False,
+    }
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--history", type=Path, help="history directory with picks/*.csv")
     parser.add_argument("--backtest-days", type=int, default=0, help="rebuild and test the picks of the last N trading days")
     parser.add_argument("--out", type=Path, required=True, help="markdown report to write")
+    parser.add_argument("--track-record", type=Path, help="also write the app's buy-setup track record (JSON)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -159,11 +189,19 @@ def main(argv=None) -> int:
 
     results, pending = evaluate(picks, histories)
     report = outcomes.render_markdown(title, outcomes.summarise(results), notes, pending)
-    stamp = datetime.now(ZoneInfo("Asia/Kuala_Lumpur")).strftime("%Y-%m-%d %H:%M MYT")
+    now = datetime.now(ZoneInfo("Asia/Kuala_Lumpur"))
+    stamp = now.strftime("%Y-%m-%d %H:%M MYT")
     report += f"\nGenerated {stamp}.\n"
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(report, encoding="utf-8")
     print(report)
+    if args.track_record:
+        source = "backtest" if args.backtest_days > 0 else "recorded"
+        days = args.backtest_days if args.backtest_days > 0 else len({p.as_of for p in picks})
+        data = track_record_json(results, source, days, now)
+        args.track_record.parent.mkdir(parents=True, exist_ok=True)
+        args.track_record.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        log.info("track record: %s", data["buySetups"])
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:

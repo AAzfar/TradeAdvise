@@ -63,6 +63,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tradeadvise.app.domain.model.DailySuggestion
 import com.tradeadvise.app.domain.trade.PickRank
+import com.tradeadvise.app.domain.trade.TrackRecord
+import com.tradeadvise.app.domain.trade.TrackRecordText
 import com.tradeadvise.app.ui.components.AssetClassBadge
 import com.tradeadvise.app.ui.components.AssetMetaBadges
 import com.tradeadvise.app.ui.components.MetaBadge
@@ -81,6 +83,7 @@ fun WatchlistRoute(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val morningDigest by viewModel.morningDigest.collectAsStateWithLifecycle()
     val planAlerts by viewModel.planAlerts.collectAsStateWithLifecycle()
+    val trackRecord by viewModel.trackRecord.collectAsStateWithLifecycle()
     var showAlerts by rememberSaveable { mutableStateOf(false) }
     if (showAlerts) {
         AlertSettingsDialog(
@@ -93,6 +96,7 @@ fun WatchlistRoute(
     }
     WatchlistScreen(
         state = state,
+        trackRecord = trackRecord,
         onAlertsClick = { showAlerts = true },
         onPicksOnlySelected = viewModel::onPicksOnlySelected,
         onMarketSelected = viewModel::onMarketSelected,
@@ -124,6 +128,7 @@ fun WatchlistScreen(
     onRefresh: () -> Unit,
     onErrorShown: () -> Unit,
     onRunChecklist: (DailySuggestion) -> Unit,
+    trackRecord: TrackRecord? = null,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(state.errorMessage) {
@@ -200,6 +205,9 @@ fun WatchlistScreen(
                         onClearQuery = onClearQuery,
                     )
                 }
+                if (trackRecord != null && !state.filters.isSearching) {
+                    item(key = "track-record") { TrackRecordLine(trackRecord) }
+                }
                 if (!state.isLoading && state.suggestions.isEmpty()) {
                     item(key = "empty") {
                         EmptyWatchlist(
@@ -236,6 +244,30 @@ fun WatchlistScreen(
                 }
             }
             PullToRefreshContainer(state = pullState, modifier = Modifier.align(Alignment.TopCenter))
+        }
+    }
+}
+
+/** One line of evidence: how buy setups have done over the past year (from the weekly ranking check). */
+@Composable
+private fun TrackRecordLine(record: TrackRecord) {
+    val tone = if (record.isPositive) ProfitGreen else WarningAmber
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                TrackRecordText.headline(record),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = tone,
+            )
+            Text(
+                TrackRecordText.detail(record),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

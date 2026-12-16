@@ -33,7 +33,7 @@ data class TradeSignal(
 
 object TradeSignalEngine {
     /** Stop goes this many ATRs under support, so a wick through the level doesn't stop the trade out. */
-    const val STOP_BUFFER_ATR = 0.25
+    const val STOP_BUFFER_ATR = 0.5
 
     /** A stop further than this from entry needs a better entry first. */
     const val MAX_STOP_DISTANCE_ATR = 3.0

@@ -58,6 +58,7 @@ jobs:
           # The public stock feed. No FMP key: anything compiled into an APK on a public release can
           # be extracted by whoever downloads it.
           STOCK_FEED_URL: ${{ vars.STOCK_FEED_URL || format('https://raw.githubusercontent.com/{0}/feed/daily_suggestions.json', vars.FEED_REPO || github.repository) }}
+          TRACK_RECORD_URL: ${{ vars.TRACK_RECORD_URL || format('https://raw.githubusercontent.com/{0}/history/track_record.json', github.repository) }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest assembleDebug

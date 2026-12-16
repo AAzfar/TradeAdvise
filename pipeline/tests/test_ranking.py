@@ -21,7 +21,7 @@ from stockfeed.outcomes import Pick  # noqa: E402
 
 def suggestion(sid, asset_class="MY_STOCK", setup=sa.SETUP_PULLBACK, price=10.0, support=9.8, resistance=11.0,
                atr=0.4, sma20=9.9, sma50=9.5, volume=1.0, shariah="SHARIAH_COMPLIANT", warning=""):
-    """Defaults: a clean uptrend pullback. Price 10, stop 9.8 − 0.25 × 0.4 = 9.7, target 11 → R:R 3.33."""
+    """Defaults: a clean uptrend pullback. Price 10, stop 9.8 − 0.5 × 0.4 = 9.6, target 11 → R:R 2.5."""
     return {
         "id": sid, "symbol": sid, "assetClass": asset_class, "setupType": setup, "referencePrice": price,
         "keySupport": support, "keyResistance": resistance, "atr": atr, "sma20": sma20, "sma50": sma50,
@@ -41,7 +41,7 @@ class RankingParity(unittest.TestCase):
     def test_clean_pullback_is_actionable(self):
         r = ranking.rank([suggestion("A")])["A"]
         self.assertTrue(r.actionable)
-        self.assertAlmostEqual(10.0 / 3.0, r.risk_reward)
+        self.assertAlmostEqual(2.5, r.risk_reward)
         self.assertAlmostEqual(10.0, r.upside_percent)
         self.assertEqual(1, r.position)
 
@@ -69,6 +69,18 @@ class RankingParity(unittest.TestCase):
         ])
         self.assertTrue(ranks["PROJ"].target_projected)
         self.assertEqual(["HALAL", "PLAIN", "PROJ"], sorted(ranks, key=lambda k: ranks[k].position))
+
+    def test_breakouts_rank_below_other_buy_setups(self):
+        # Same levels and score; "BRK" sorts first alphabetically, so only the penalty puts it second.
+        ranks = ranking.rank([suggestion("BRK", setup=sa.SETUP_BREAKOUT), suggestion("PUL")])
+        self.assertTrue(ranks["BRK"].actionable)
+        self.assertEqual(1, ranks["PUL"].position)
+        self.assertAlmostEqual(ranking.BREAKOUT_PENALTY, ranks["PUL"].points - ranks["BRK"].points)
+
+    def test_minimum_risk_reward_boundary(self):
+        # Stop 9.6, risk 0.4: target 10.6 is exactly 1:1.5; 10.58 is just under.
+        self.assertTrue(ranking.is_buy_setup(suggestion("A", resistance=10.6)))
+        self.assertFalse(ranking.is_buy_setup(suggestion("B", resistance=10.58)))
 
     def test_trend_and_stop_distance_rules(self):
         # Price above SMA50 but SMA20 below it: no uptrend.
@@ -139,6 +151,50 @@ class Outcomes(unittest.TestCase):
         self.assertIn("4 picks are still within", md)
 
 
+    def test_exit_dates(self):
+        dates, cs = bars((10, 10.5, 9.8, 10.2), (10.3, 11.2, 10.1, 11.0))
+        self.assertEqual(dates[1], outcomes.simulate(PICK, dates, cs).exit_date)
+        dates, cs = bars(*[(10, 10.3, 9.8, 10.1)] * outcomes.HORIZON)
+        self.assertEqual(dates[-1], outcomes.simulate(PICK, dates, cs).exit_date)
+        self.assertIsNone(outcomes.simulate(PICK, *bars((10, 10.3, 9.8, 10.1))).exit_date)
+
+    def test_track_record_holds_one_position_per_stock(self):
+        def pick(day, ticker, market="MY_STOCK", actionable=True):
+            return Pick(date(2026, 12, day), market, ticker, ticker, 1, actionable, 2, 10, 9.5, 11)
+
+        def out(r, exit_day):
+            return outcomes.Outcome(outcomes.TARGET if r > 0 else outcomes.STOP, r, 1, date(2026, 12, exit_day))
+
+        results = [
+            (pick(1, "A"), out(2.0, 5)),
+            (pick(3, "A"), out(-1.0, 4)),  # A is still held until the 5th: skipped
+            (pick(5, "A"), out(-1.0, 6)),  # bought the day it exits: still held, skipped
+            (pick(6, "A"), out(-1.0, 8)),  # free again
+            (pick(2, "B", "US_STOCK"), out(2.0, 3)),
+            (pick(2, "C", actionable=False), out(-1.0, 3)),  # not a buy setup: left out
+        ]
+        tr = outcomes.track_record(results)
+        self.assertEqual(3, tr["buySetups"]["trades"])
+        self.assertAlmostEqual(1.0, tr["buySetups"]["avgR"])
+        self.assertAlmostEqual(66.7, tr["buySetups"]["winRatePercent"])
+        self.assertEqual({"MY_STOCK": 2, "US_STOCK": 1}, {m: s["trades"] for m, s in tr["byMarket"].items()})
+        self.assertEqual((date(2026, 12, 1), date(2026, 12, 6)), (tr["from"], tr["to"]))
+        self.assertIsNone(outcomes.track_record([])["buySetups"])
+
+    def test_track_record_json(self):
+        import evaluate_ranking
+        from datetime import datetime
+
+        p = Pick(date(2026, 12, 1), "MY_STOCK", "A", "A", 1, True, 2, 10, 9.5, 11)
+        data = evaluate_ranking.track_record_json(
+            [(p, outcomes.Outcome(outcomes.TARGET, 2.0, 3, date(2026, 12, 4)))], "backtest", 250, datetime(2026, 12, 19, 10, 0))
+        self.assertEqual(1, data["schemaVersion"])
+        self.assertEqual("2026-12-01", data["from"])
+        self.assertEqual({"stopBufferAtr": 0.5, "minRiskReward": 1.5, "breakoutPenalty": 2.0}, data["rule"])
+        self.assertFalse(data["includesCosts"])
+        self.assertEqual(1, data["buySetups"]["trades"])
+
+
 class History(unittest.TestCase):
     def test_writes_one_file_per_market_and_date_once(self):
         doc = {
@@ -157,7 +213,7 @@ class History(unittest.TestCase):
                 rows = list(csv.DictReader(f))
             self.assertEqual(["MY-2", "MY-1"], [r["symbol"] for r in rows])  # sorted by rank
             self.assertEqual(["1", "0"], [r["actionable"] for r in rows])
-            self.assertEqual("9.7", rows[0]["stop"])
+            self.assertEqual("9.6", rows[0]["stop"])
             # The next run republishes the same dates: nothing new.
             self.assertEqual([], record_history.record(doc, out))
 

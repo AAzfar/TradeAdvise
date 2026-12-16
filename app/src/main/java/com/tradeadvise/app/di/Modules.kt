@@ -14,6 +14,7 @@ import com.tradeadvise.app.data.remote.crypto.BinanceMarketApi
 import com.tradeadvise.app.data.remote.crypto.BitgetMarketApi
 import com.tradeadvise.app.data.remote.stocks.FmpApi
 import com.tradeadvise.app.data.remote.stocks.StockFeedApi
+import com.tradeadvise.app.data.remote.stocks.TrackRecordApi
 import com.tradeadvise.app.data.remote.stocks.FmpApiKeyInterceptor
 import com.tradeadvise.app.data.remote.RetrofitWatchlistDataSource
 import com.tradeadvise.app.data.remote.WatchlistApi
@@ -132,6 +133,9 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideStockFeedApi(retrofit: Retrofit): StockFeedApi = retrofit.create(StockFeedApi::class.java)
+
+    @Provides @Singleton
+    fun provideTrackRecordApi(retrofit: Retrofit): TrackRecordApi = retrofit.create(TrackRecordApi::class.java)
 
     /**
      * - USE_MOCK_WATCHLIST = false: everything comes from your own backend (WatchlistApi).

@@ -40,7 +40,12 @@ data class TradeCalculation(
 
 object PositionSizingCalculator {
     const val MAX_RISK_PERCENT = 2.0
-    const val MIN_RISK_REWARD = 2.0
+    /**
+     * Minimum reward:risk for a plan (checklist gate and trade signal). 1:1.5 with a 0.5 × ATR stop
+     * was stopped out less and did better than 1:2 with a 0.25 × ATR stop in a 250-day backtest
+     * (pipeline/evaluate_ranking.py). Change together with pipeline/stockfeed/ranking.py.
+     */
+    const val MIN_RISK_REWARD = 1.5
     const val BURSA_LOT_SIZE = 100
     const val US_STOCK_DECIMALS = 4
     const val CRYPTO_DECIMALS = 6

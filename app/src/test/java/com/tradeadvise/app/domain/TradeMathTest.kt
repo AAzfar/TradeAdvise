@@ -122,10 +122,16 @@ class TradeMathTest {
         assertTrue(gate(inputs(risk = 2.0, entry = 100.0, stop = 95.0, tp = 110.0)).canApprove)
     }
 
-    @Test fun gateLockedWhenRiskRewardBelowTwo() {
-        val g = gate(inputs(tp = 109.0))
+    @Test fun gateLockedWhenRiskRewardBelowMinimum() {
+        // Entry 100, stop 95: target 107 is 1:1.4, under the 1:1.5 minimum.
+        val g = gate(inputs(tp = 107.0))
         assertFalse(g.canApprove)
         assertTrue(g.riskRewardBelowMinimum)
+    }
+
+    @Test fun gateAcceptsExactlyTheMinimumRiskReward() {
+        // Target 107.5 is exactly 1:1.5.
+        assertFalse(gate(inputs(tp = 107.5)).riskRewardBelowMinimum)
     }
 
     @Test fun gateLockedWhenStopEqualsEntry() {

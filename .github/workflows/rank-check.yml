@@ -3,7 +3,8 @@ name: Ranking check
 # Tests whether the watchlist ranking picks winners. Weekly, it checks the picks recorded on the
 # `history` branch (by the Daily stock feed workflow) and writes history/report.md. Run it by hand
 # with backtest_days to rebuild and test past picks from price history instead (history/backtest.md).
-# The report is also shown on the run's summary page.
+# The weekly run also backtests the last 250 trading days and writes history/track_record.json, the
+# buy-setup results the app shows on its watchlist. Reports are also shown on the run's summary page.
 on:
   schedule:
     - cron: "0 2 * * 6" # Saturday 10:00 MYT
@@ -24,7 +25,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: pipeline
@@ -62,6 +63,8 @@ jobs:
             python evaluate_ranking.py --backtest-days "$BACKTEST_DAYS" --out "$HISTORY_DIR/backtest.md"
           else
             python evaluate_ranking.py --history "$HISTORY_DIR" --out "$HISTORY_DIR/report.md"
+            # The app's track record: a year of backtested buy setups under the current rule.
+            python evaluate_ranking.py --backtest-days 250 --out "$HISTORY_DIR/backtest.md"               --track-record "$HISTORY_DIR/track_record.json"
           fi
 
       - name: Save the report to the history branch

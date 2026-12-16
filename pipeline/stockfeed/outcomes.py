@@ -1,7 +1,7 @@
 """Did the ranked picks work? Simulates each pick forward and summarises the results by rank.
 
-Each pick is bought at its reference price (the close of its pick date), with a stop at support −
-0.25 × ATR and a target at resistance, the same levels the app suggests. Daily bars after the pick
+Each pick is bought at its reference price (the close of its pick date), with the app's stop
+(support − ranking.STOP_BUFFER_ATR × ATR) and a target at resistance. Daily bars after the pick
 date decide it, using the same rules as the app's OutcomeTracker:
 - a bar that opens beyond a level exits at the open (gaps);
 - a bar that touches both levels counts as stopped out (daily bars can't tell which came first);
@@ -42,6 +42,7 @@ class Outcome:
     result: str
     r: Optional[float]  # None while pending
     bars: int
+    exit_date: Optional[date] = None  # None while pending
 
 
 def simulate(pick: Pick, dates: Sequence[date], candles: Sequence[sa.Candle], horizon: int = HORIZON) -> Optional[Outcome]:
@@ -49,23 +50,24 @@ def simulate(pick: Pick, dates: Sequence[date], candles: Sequence[sa.Candle], ho
     risk = pick.entry - pick.stop
     if risk <= 0.0:
         return None
-    after = [c for d, c in zip(dates, candles) if d > pick.as_of][:horizon]
+    window = [(d, c) for d, c in zip(dates, candles) if d > pick.as_of][:horizon]
+    after = [c for _, c in window]
 
     def r(exit_price: float) -> float:
         return (exit_price - pick.entry) / risk
 
     for i, c in enumerate(after, start=1):
         if c.open <= pick.stop:
-            return Outcome(STOP, r(c.open), i)
+            return Outcome(STOP, r(c.open), i, window[i - 1][0])
         if c.open >= pick.target:
-            return Outcome(TARGET, r(c.open), i)
+            return Outcome(TARGET, r(c.open), i, window[i - 1][0])
         if c.low <= pick.stop:
-            return Outcome(STOP, r(pick.stop), i)
+            return Outcome(STOP, r(pick.stop), i, window[i - 1][0])
         if c.high >= pick.target:
-            return Outcome(TARGET, r(pick.target), i)
+            return Outcome(TARGET, r(pick.target), i, window[i - 1][0])
     if len(after) < horizon:
         return Outcome(PENDING, None, len(after))
-    return Outcome(TIMEOUT, r(after[-1].close), len(after))
+    return Outcome(TIMEOUT, r(after[-1].close), len(after), window[-1][0])
 
 
 @dataclass(frozen=True)
@@ -109,6 +111,47 @@ def summarise(results: list[tuple[Pick, Outcome]]) -> list[GroupStats]:
         groups.append((name, [o for p, o in results if p.market == market]))
         groups.append((f"{name} buy setups", [o for p, o in results if p.market == market and p.actionable]))
     return [g for g in (group_stats(label, os) for label, os in groups) if g]
+
+
+def one_position_per_stock(results: list[tuple[Pick, Outcome]]) -> list[tuple[Pick, Outcome]]:
+    """Keeps a pick only if the same stock has no simulated trade still open: you wouldn't buy a
+    stock you already hold, and repeats of one stock would otherwise count many times."""
+    open_until: dict[str, date] = {}
+    kept = []
+    for p, o in sorted(results, key=lambda po: (po[0].as_of, po[0].rank)):
+        busy = open_until.get(p.ticker)
+        if busy is not None and p.as_of <= busy:
+            continue
+        if o.exit_date is not None:
+            open_until[p.ticker] = o.exit_date
+        kept.append((p, o))
+    return kept
+
+
+def track_record(results: list[tuple[Pick, Outcome]]) -> dict:
+    """Buy-setup results, one position per stock at a time, overall and by market."""
+    buys = one_position_per_stock([(p, o) for p, o in results if p.actionable])
+
+    def stats(rows):
+        g = group_stats("", (o for _, o in rows))
+        if g is None:
+            return None
+        wins = sum(1 for _, o in rows if o.r is not None and o.r > 0)
+        return {
+            "trades": g.n,
+            "avgR": round(g.avg_r, 3),
+            "totalR": round(g.total_r, 1),
+            "winRatePercent": round(wins * 100.0 / g.n, 1),
+            "targetHitPercent": round(g.target_pct, 1),
+            "stoppedPercent": round(g.stop_pct, 1),
+        }
+
+    return {
+        "buySetups": stats(buys),
+        "byMarket": {m: s for m in ("MY_STOCK", "US_STOCK") if (s := stats([po for po in buys if po[0].market == m]))},
+        "from": min((p.as_of for p, _ in buys), default=None),
+        "to": max((p.as_of for p, _ in buys), default=None),
+    }
 
 
 def verdict(rows: list[GroupStats]) -> str:

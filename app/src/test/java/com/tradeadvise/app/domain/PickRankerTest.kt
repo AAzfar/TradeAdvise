@@ -14,7 +14,7 @@ import org.junit.Test
 
 class PickRankerTest {
 
-    /** Defaults: a clean uptrend pullback. Price 10, stop 9.8 − 0.25 × 0.4 = 9.7, target 11 → R:R 3.33. */
+    /** Defaults: a clean uptrend pullback. Price 10, stop 9.8 − 0.5 × 0.4 = 9.6, target 11 → R:R 2.5. */
     private fun suggestion(
         id: String,
         assetClass: AssetClass = AssetClass.MY_STOCK,
@@ -49,9 +49,9 @@ class PickRankerTest {
     @Test fun cleanPullbackIsActionableWithRiskReward() {
         val r = PickRanker.rank(listOf(suggestion("A"))).getValue("A")
         assertTrue(r.actionable)
-        assertEquals(10.0 / 3.0, r.riskReward!!, 1e-9)
+        assertEquals(2.5, r.riskReward!!, 1e-9)
         assertEquals(10.0, r.upsidePercent, 1e-9)
-        assertEquals(3.0, r.riskPercent!!, 1e-9)
+        assertEquals(4.0, r.riskPercent!!, 1e-9)
         assertEquals(1, r.position)
     }
 
@@ -69,7 +69,7 @@ class PickRankerTest {
     }
 
     @Test fun rewardBelowTheAppMinimumIsNotActionable() {
-        // Target 10.4: R:R 1.33, under the 1:2 minimum the trade signal uses.
+        // Target 10.4: R:R 1.0, under the 1:1.5 minimum the trade signal uses.
         assertFalse(PickRanker.rank(listOf(suggestion("A", resistance = 10.4))).getValue("A").actionable)
     }
 
@@ -94,6 +94,20 @@ class PickRankerTest {
         )
         assertTrue(ranks.getValue("PROJ").targetProjected)
         assertEquals(listOf("HALAL", "PLAIN", "PROJ"), ranks.entries.sortedBy { it.value.position }.map { it.key })
+    }
+
+    @Test fun breakoutsRankBelowOtherBuySetups() {
+        val ranks = PickRanker.rank(
+            listOf(
+                // Same levels and score: only the setup type differs. "BRK" sorts first alphabetically,
+                // so it would come first without the penalty.
+                suggestion("BRK", setupType = SetupAnalyzer.SETUP_BREAKOUT),
+                suggestion("PUL"),
+            ),
+        )
+        assertTrue(ranks.getValue("BRK").actionable)
+        assertEquals(1, ranks.getValue("PUL").position)
+        assertEquals(PickRanker.BREAKOUT_PENALTY, ranks.getValue("PUL").points - ranks.getValue("BRK").points, 1e-9)
     }
 
     @Test fun mixesMarketsAndSortsTheFilteredList() {
