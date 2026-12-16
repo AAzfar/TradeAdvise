@@ -41,6 +41,19 @@ android {
         buildConfigField("String", "STOCK_FEED_URL", "\"$stockFeedUrl\"")
     }
 
+    signingConfigs {
+        // CI signs with the developer's debug key (see .github/workflows/debug-apk.yml) so its APKs
+        // install over locally built ones. Unset locally: the standard ~/.android/debug.keystore.
+        getByName("debug") {
+            System.getenv("DEBUG_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }?.let { path ->
+                storeFile = file(path)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
