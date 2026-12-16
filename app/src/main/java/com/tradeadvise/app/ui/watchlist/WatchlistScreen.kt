@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,6 +53,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -306,6 +306,7 @@ private fun AttributeChip(label: String, selected: Boolean, onClick: () -> Unit)
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SuggestionCard(
     suggestion: DailySuggestion,
@@ -319,28 +320,42 @@ fun SuggestionCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Line 1: rank and symbol on the left, price on the right. The symbol never wraps.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         if (rank != null) {
                             Text(
                                 "#${rank.position}",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = if (rank.actionable) ProfitGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(suggestion.symbol, style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            suggestion.symbol,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Text(suggestion.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(8.dp))
+                    Text(Formatters.price(suggestion.referencePrice, ac), style = NumericStyle, maxLines = 1, softWrap = false)
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        DataSourceBadge(suggestion.dataSource)
-                        AssetClassBadge(ac)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(Formatters.price(suggestion.referencePrice, ac), style = NumericStyle)
+                Text(
+                    suggestion.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // Line 3: data source and market, on their own line so they don't squeeze the symbol.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DataSourceBadge(suggestion.dataSource)
+                    AssetClassBadge(ac)
                 }
             }
 
