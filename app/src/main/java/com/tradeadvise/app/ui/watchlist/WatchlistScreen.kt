@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -31,6 +33,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -45,6 +48,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -75,6 +82,8 @@ fun WatchlistRoute(
         onShariahOnlyToggled = viewModel::onShariahOnlyToggled,
         onDividendOnlyToggled = viewModel::onDividendOnlyToggled,
         onAgmOnlyToggled = viewModel::onAgmOnlyToggled,
+        onQueryChanged = viewModel::onQueryChanged,
+        onClearQuery = viewModel::clearQuery,
         onClearFilters = viewModel::clearAttributeFilters,
         onRefresh = viewModel::refresh,
         onErrorShown = viewModel::onErrorShown,
@@ -91,6 +100,8 @@ fun WatchlistScreen(
     onShariahOnlyToggled: () -> Unit,
     onDividendOnlyToggled: () -> Unit,
     onAgmOnlyToggled: () -> Unit,
+    onQueryChanged: (String) -> Unit,
+    onClearQuery: () -> Unit,
     onClearFilters: () -> Unit,
     onRefresh: () -> Unit,
     onErrorShown: () -> Unit,
@@ -164,11 +175,17 @@ fun WatchlistScreen(
                         onShariahOnlyToggled = onShariahOnlyToggled,
                         onDividendOnlyToggled = onDividendOnlyToggled,
                         onAgmOnlyToggled = onAgmOnlyToggled,
+                        onQueryChanged = onQueryChanged,
+                        onClearQuery = onClearQuery,
                     )
                 }
                 if (!state.isLoading && state.suggestions.isEmpty()) {
                     item(key = "empty") {
                         EmptyWatchlist(
+                            query = state.filters.query.trim(),
+                            market = state.filters.market,
+                            onAllMarkets = { onMarketSelected(MarketFilter.ALL) },
+                            onClearQuery = onClearQuery,
                             hasFilters = state.filters.hasAttributeFilter,
                             noPicks = state.filters.picksOnly && state.totalCount > 0,
                             onShowAll = { onPicksOnlySelected(false) },
@@ -214,8 +231,28 @@ private fun FilterSection(
     onShariahOnlyToggled: () -> Unit,
     onDividendOnlyToggled: () -> Unit,
     onAgmOnlyToggled: () -> Unit,
+    onQueryChanged: (String) -> Unit,
+    onClearQuery: () -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedTextField(
+            value = filters.query,
+            onValueChange = onQueryChanged,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("Search symbol, name or code (e.g. BTC, Tenaga, 6033)") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = if (filters.query.isNotEmpty()) {
+                {
+                    IconButton(onClick = onClearQuery) {
+                        Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                    }
+                }
+            } else null,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = filters.picksOnly,
@@ -242,7 +279,9 @@ private fun FilterSection(
             AttributeChip("Dividend Stocks", filters.dividendOnly, onDividendOnlyToggled)
             AttributeChip("AGM Announced", filters.agmOnly, onAgmOnlyToggled)
         }
-        val showing = if (filters.picksOnly) {
+        val showing = if (filters.isSearching) {
+            "Found $shown ${if (shown == 1) "match" else "matches"} for “${filters.query.trim()}” in all categories"
+        } else if (filters.picksOnly) {
             "Showing $shown picks (breakouts, pullbacks, support bounces) of $total tracked"
         } else {
             "Showing $shown of $total setups"
@@ -391,6 +430,10 @@ private fun LevelCell(label: String, value: String, color: androidx.compose.ui.g
 
 @Composable
 private fun EmptyWatchlist(
+    query: String,
+    market: MarketFilter,
+    onAllMarkets: () -> Unit,
+    onClearQuery: () -> Unit,
     hasFilters: Boolean,
     noPicks: Boolean,
     onShowAll: () -> Unit,
@@ -406,13 +449,24 @@ private fun EmptyWatchlist(
     ) {
         Text(
             when {
+                query.isNotEmpty() && hasFilters -> "Nothing matches “$query” with these filters."
+                query.isNotEmpty() && market != MarketFilter.ALL -> "Nothing in ${market.label} matches “$query”."
+                query.isNotEmpty() -> "Nothing tracked matches “$query”."
                 hasFilters -> "No setups match these filters."
                 noPicks -> "No actionable setups today."
                 else -> "No suggestions cached yet."
             },
             style = MaterialTheme.typography.titleMedium,
         )
-        if (hasFilters) {
+        if (query.isNotEmpty()) {
+            if (market != MarketFilter.ALL) {
+                TextButton(onClick = onAllMarkets) { Text("Search all markets") }
+            }
+            if (hasFilters) {
+                TextButton(onClick = onClearFilters) { Text("Clear attribute filters") }
+            }
+            TextButton(onClick = onClearQuery) { Text("Clear search") }
+        } else if (hasFilters) {
             TextButton(onClick = onClearFilters) { Text("Clear attribute filters") }
         } else if (noPicks) {
             TextButton(onClick = onShowAll) { Text("Show All Categories") }

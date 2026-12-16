@@ -34,8 +34,11 @@ data class WatchlistFilters(
     val shariahOnly: Boolean = false,
     val dividendOnly: Boolean = false,
     val agmOnly: Boolean = false,
+    /** Free-text search on symbol, name or code. While not blank it searches every category, not only picks. */
+    val query: String = "",
 ) {
     val hasAttributeFilter: Boolean get() = shariahOnly || dividendOnly || agmOnly
+    val isSearching: Boolean get() = query.isNotBlank()
 }
 
 data class WatchlistUiState(
@@ -56,16 +59,50 @@ data class WatchlistUiState(
 
 /** Pure filter logic: dividend and AGM filters naturally exclude crypto (stock-only metadata). */
 fun List<DailySuggestion>.applyFilters(filters: WatchlistFilters): List<DailySuggestion> = filter { s ->
-    (!filters.picksOnly || s.isTodaysPick) &&
+    (filters.isSearching || !filters.picksOnly || s.isTodaysPick) &&
+        (!filters.isSearching || searchRelevance(s, filters.query) != null) &&
         (filters.market.assetClass == null || s.assetClass == filters.market.assetClass) &&
         (!filters.shariahOnly || s.shariahStatus == ShariahStatus.SHARIAH_COMPLIANT) &&
         (!filters.dividendOnly || (s.assetClass.isStock && s.paysDividend == true)) &&
         (!filters.agmOnly || (s.assetClass.isStock && s.hasAgm == true))
 }
 
-/** Filters, then orders most attractive first. A suggestion missing from [ranks] goes last. */
-fun List<DailySuggestion>.filterAndRank(filters: WatchlistFilters, ranks: Map<String, PickRank>): List<DailySuggestion> =
-    applyFilters(filters).sortedBy { ranks[it.id]?.position ?: Int.MAX_VALUE }
+/**
+ * How well [s] matches [query], lower is better; null = no match. Every word of the query must appear
+ * in the symbol, the name (Bursa names carry the stock code, e.g. "(6033)") or the id ("CR-BTCUSDT").
+ * 0 = exact symbol, 1 = symbol starts with the query, 2 = a name word starts with it, 3 = anywhere.
+ */
+fun searchRelevance(s: DailySuggestion, query: String): Int? {
+    val q = query.trim().lowercase()
+    if (q.isEmpty()) return 0
+    val symbol = s.symbol.lowercase()
+    val name = s.name.lowercase()
+    val haystack = "$symbol $name ${s.id.lowercase()}"
+    if (q.split(WHITESPACE).any { it !in haystack }) return null
+    return when {
+        symbol == q -> 0
+        symbol.startsWith(q) -> 1
+        name.startsWith(q) || name.split(NAME_SEPARATORS).any { it.startsWith(q) } -> 2
+        else -> 3
+    }
+}
+
+private val WHITESPACE = Regex("\\s+")
+private val NAME_SEPARATORS = Regex("[\\s()&.,-]+")
+
+/**
+ * Filters, then orders most attractive first. While searching, the best text match comes first and
+ * the ranking breaks ties. A suggestion missing from [ranks] goes last.
+ */
+fun List<DailySuggestion>.filterAndRank(filters: WatchlistFilters, ranks: Map<String, PickRank>): List<DailySuggestion> {
+    val byRank = compareBy<DailySuggestion> { ranks[it.id]?.position ?: Int.MAX_VALUE }
+    val order = if (filters.isSearching) {
+        compareBy<DailySuggestion> { searchRelevance(it, filters.query) ?: Int.MAX_VALUE }.then(byRank)
+    } else {
+        byRank
+    }
+    return applyFilters(filters).sortedWith(order)
+}
 
 @HiltViewModel
 class WatchlistViewModel @Inject constructor(
@@ -102,6 +139,8 @@ class WatchlistViewModel @Inject constructor(
     fun onShariahOnlyToggled() = filters.update { it.copy(shariahOnly = !it.shariahOnly) }
     fun onDividendOnlyToggled() = filters.update { it.copy(dividendOnly = !it.dividendOnly) }
     fun onAgmOnlyToggled() = filters.update { it.copy(agmOnly = !it.agmOnly) }
+    fun onQueryChanged(query: String) = filters.update { it.copy(query = query) }
+    fun clearQuery() = filters.update { it.copy(query = "") }
     fun clearAttributeFilters() = filters.update { it.copy(shariahOnly = false, dividendOnly = false, agmOnly = false) }
 
     init {
