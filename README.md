@@ -7,6 +7,7 @@ An Android app that enforces trading discipline for **Bursa Malaysia stocks, US 
 ## Features
 
 - **Daily watchlist.** Trade setups for each market, with filter chips for market (All / Bursa / US / Crypto) and attributes (Shariah Only, Dividend Stocks, AGM Announced). Each card shows a Shariah badge, the setup type and timeframe, support and resistance, a catalyst and a risk warning. Stock cards also show the dividend yield, ex-dividend date and AGM date. Pull down to refresh, or tap the refresh icon.
+- **Ranked picks.** The watchlist is ordered from the most to the least attractive setup, with Bursa, US and crypto mixed together. Each card shows its rank, a **Buy setup** or **Wait** label, the 0–3 setup score, reward:risk and upside. Buy setups come first: these are the cards the checklist's trade signal would call a buy (trigger, uptrend, stop within 3 ATR, R:R of at least 1:2). The rest are ordered by score × 2 + R:R (capped at 4), +1 for a trigger, +0.5 for Shariah-compliant, −0.5 for a projected target. The ranking measures how clean a setup is, not expected profit. See `domain/trade/PickRanking.kt`.
 - **Pre-trade checklist gatekeeper.** A summary banner shows the asset's Shariah, dividend and AGM details. A calculator takes capital, risk % (slider), entry, stop-loss and take-profit, and shows the results live:
   - Risk amount = capital × risk % / 100
   - Position size = risk amount / |entry − stop|. Bursa sizes round down to 100-share board lots. US sizes round down to 4 decimal places and crypto sizes to 6.

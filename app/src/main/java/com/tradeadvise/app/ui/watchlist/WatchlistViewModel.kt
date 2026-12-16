@@ -7,6 +7,8 @@ import com.tradeadvise.app.domain.model.DailySuggestion
 import com.tradeadvise.app.domain.model.ShariahStatus
 import com.tradeadvise.app.domain.repository.RefreshResult
 import com.tradeadvise.app.domain.repository.WatchlistRepository
+import com.tradeadvise.app.domain.trade.PickRank
+import com.tradeadvise.app.domain.trade.PickRanker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,8 +40,13 @@ data class WatchlistFilters(
 
 data class WatchlistUiState(
     val isLoading: Boolean = true,
+    /** Filtered, most attractive first (see [PickRanker]). */
     val suggestions: List<DailySuggestion> = emptyList(),
+    /** Rank of every tracked suggestion across all markets, by suggestion id. */
+    val ranks: Map<String, PickRank> = emptyMap(),
     val totalCount: Int = 0,
+    /** How many tracked suggestions are buy setups today. */
+    val actionableCount: Int = 0,
     val filters: WatchlistFilters = WatchlistFilters(),
     val isRefreshing: Boolean = false,
     val generatedDate: String? = null,
@@ -56,6 +63,10 @@ fun List<DailySuggestion>.applyFilters(filters: WatchlistFilters): List<DailySug
         (!filters.agmOnly || (s.assetClass.isStock && s.hasAgm == true))
 }
 
+/** Filters, then orders most attractive first. A suggestion missing from [ranks] goes last. */
+fun List<DailySuggestion>.filterAndRank(filters: WatchlistFilters, ranks: Map<String, PickRank>): List<DailySuggestion> =
+    applyFilters(filters).sortedBy { ranks[it.id]?.position ?: Int.MAX_VALUE }
+
 @HiltViewModel
 class WatchlistViewModel @Inject constructor(
     private val repository: WatchlistRepository,
@@ -71,10 +82,13 @@ class WatchlistViewModel @Inject constructor(
         refreshing,
         error,
     ) { all, f, isRefreshing, err ->
+        val ranks = PickRanker.rank(all)
         WatchlistUiState(
             isLoading = false,
-            suggestions = all.applyFilters(f),
+            suggestions = all.filterAndRank(f, ranks),
+            ranks = ranks,
             totalCount = all.size,
+            actionableCount = ranks.values.count { it.actionable },
             filters = f,
             isRefreshing = isRefreshing,
             generatedDate = all.maxOfOrNull { it.generatedDate },

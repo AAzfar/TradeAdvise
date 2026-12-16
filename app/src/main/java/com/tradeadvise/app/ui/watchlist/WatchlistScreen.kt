@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tradeadvise.app.domain.model.DailySuggestion
+import com.tradeadvise.app.domain.trade.PickRank
 import com.tradeadvise.app.ui.components.AssetClassBadge
 import com.tradeadvise.app.ui.components.AssetMetaBadges
 import com.tradeadvise.app.ui.components.MetaBadge
@@ -157,6 +158,7 @@ fun WatchlistScreen(
                         filters = state.filters,
                         shown = state.suggestions.size,
                         total = state.totalCount,
+                        actionable = state.actionableCount,
                         onPicksOnlySelected = onPicksOnlySelected,
                         onMarketSelected = onMarketSelected,
                         onShariahOnlyToggled = onShariahOnlyToggled,
@@ -176,7 +178,12 @@ fun WatchlistScreen(
                     }
                 }
                 items(state.suggestions, key = { it.id }) { suggestion ->
-                    SuggestionCard(suggestion = suggestion, onRunChecklist = { onRunChecklist(suggestion) })
+                    SuggestionCard(
+                        suggestion = suggestion,
+                        rank = state.ranks[suggestion.id],
+                        totalRanked = state.ranks.size,
+                        onRunChecklist = { onRunChecklist(suggestion) },
+                    )
                 }
                 item(key = "disclaimer") {
                     Text(
@@ -201,6 +208,7 @@ private fun FilterSection(
     filters: WatchlistFilters,
     shown: Int,
     total: Int,
+    actionable: Int,
     onPicksOnlySelected: (Boolean) -> Unit,
     onMarketSelected: (MarketFilter) -> Unit,
     onShariahOnlyToggled: () -> Unit,
@@ -234,12 +242,13 @@ private fun FilterSection(
             AttributeChip("Dividend Stocks", filters.dividendOnly, onDividendOnlyToggled)
             AttributeChip("AGM Announced", filters.agmOnly, onAgmOnlyToggled)
         }
+        val showing = if (filters.picksOnly) {
+            "Showing $shown picks (breakouts, pullbacks, support bounces) of $total tracked"
+        } else {
+            "Showing $shown of $total setups"
+        }
         Text(
-            if (filters.picksOnly) {
-                "Showing $shown picks (breakouts, pullbacks, support bounces) of $total tracked"
-            } else {
-                "Showing $shown of $total setups"
-            },
+            "$showing. Ranked best first across all markets; $actionable buy setups today.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -259,7 +268,12 @@ private fun AttributeChip(label: String, selected: Boolean, onClick: () -> Unit)
 }
 
 @Composable
-fun SuggestionCard(suggestion: DailySuggestion, onRunChecklist: () -> Unit) {
+fun SuggestionCard(
+    suggestion: DailySuggestion,
+    onRunChecklist: () -> Unit,
+    rank: PickRank? = null,
+    totalRanked: Int = 0,
+) {
     val ac = suggestion.assetClass
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -268,7 +282,17 @@ fun SuggestionCard(suggestion: DailySuggestion, onRunChecklist: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(suggestion.symbol, style = MaterialTheme.typography.titleLarge)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (rank != null) {
+                            Text(
+                                "#${rank.position}",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = if (rank.actionable) ProfitGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(suggestion.symbol, style = MaterialTheme.typography.titleLarge)
+                    }
                     Text(suggestion.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Column(horizontalAlignment = Alignment.End) {
@@ -307,6 +331,7 @@ fun SuggestionCard(suggestion: DailySuggestion, onRunChecklist: () -> Unit) {
                 LevelCell("Support", Formatters.price(suggestion.keySupport, ac), ProfitGreen, Modifier.weight(1f))
                 LevelCell("Resistance", Formatters.price(suggestion.keyResistance, ac), LossRed, Modifier.weight(1f))
             }
+            if (rank != null) RankRow(rank, totalRanked)
             Text(suggestion.catalystNote, style = MaterialTheme.typography.bodyMedium)
             if (suggestion.riskWarning.isNotBlank()) {
                 Row(verticalAlignment = Alignment.Top) {
@@ -319,6 +344,30 @@ fun SuggestionCard(suggestion: DailySuggestion, onRunChecklist: () -> Unit) {
                 Text("Run Pre-Trade Checklist")
             }
         }
+    }
+}
+
+/** Why the card sits where it does in the ranking. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RankRow(rank: PickRank, totalRanked: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (rank.actionable) {
+                MetaBadge("Buy setup", ProfitGreen, filled = true)
+            } else {
+                MetaBadge("Wait", UnverifiedGrey)
+            }
+            MetaBadge("Score ${rank.score}/3", if (rank.score >= 2) ProfitGreen else UnverifiedGrey)
+            MetaBadge("R:R ${Formatters.ratio(rank.riskReward)}", if ((rank.riskReward ?: 0.0) >= 2.0) ProfitGreen else WarningAmber)
+            if (rank.targetProjected) MetaBadge("Target projected", WarningAmber)
+        }
+        Text(
+            "Rank ${rank.position} of $totalRanked · upside ${Formatters.percent(rank.upsidePercent, 1)} to resistance · " +
+                "risk ${Formatters.percent(rank.riskPercent, 1)} to stop",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

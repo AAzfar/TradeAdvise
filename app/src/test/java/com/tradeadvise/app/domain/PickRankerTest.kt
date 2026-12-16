@@ -1,0 +1,109 @@
+package com.tradeadvise.app.domain
+
+import com.tradeadvise.app.domain.market.SetupAnalyzer
+import com.tradeadvise.app.domain.model.AssetClass
+import com.tradeadvise.app.domain.model.DailySuggestion
+import com.tradeadvise.app.domain.model.ShariahStatus
+import com.tradeadvise.app.domain.trade.PickRanker
+import com.tradeadvise.app.ui.watchlist.WatchlistFilters
+import com.tradeadvise.app.ui.watchlist.filterAndRank
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PickRankerTest {
+
+    /** Defaults: a clean uptrend pullback. Price 10, stop 9.8 − 0.25 × 0.4 = 9.7, target 11 → R:R 3.33. */
+    private fun suggestion(
+        id: String,
+        assetClass: AssetClass = AssetClass.MY_STOCK,
+        setupType: String = SetupAnalyzer.SETUP_PULLBACK,
+        price: Double = 10.0,
+        support: Double = 9.8,
+        resistance: Double = 11.0,
+        atr: Double? = 0.4,
+        sma20: Double? = 9.9,
+        sma50: Double? = 9.5,
+        volumeRatio: Double? = 1.0,
+        shariah: ShariahStatus = ShariahStatus.SHARIAH_COMPLIANT,
+        riskWarning: String = "",
+    ) = DailySuggestion(
+        id = id, symbol = id, name = id, assetClass = assetClass,
+        shariahStatus = shariah, shariahBasis = "test",
+        paysDividend = null, dividendYieldPercent = null, exDividendDate = null,
+        hasAgm = null, agmDate = null, agmStatus = null,
+        setupType = setupType, timeframe = "Daily", referencePrice = price, keySupport = support, keyResistance = resistance,
+        catalystNote = "", riskWarning = riskWarning, generatedDate = "2026-12-16", fetchedAt = 1L,
+        dataSource = "test", atr = atr, sma20 = sma20, sma50 = sma50, avgDailyValue = 1e7, volumeRatio = volumeRatio,
+    )
+
+    @Test fun scoreCountsNearSupportAboveSma50AndVolumeSurge() {
+        assertEquals(2, PickRanker.score(suggestion("A")))
+        assertEquals(3, PickRanker.score(suggestion("B", volumeRatio = 1.5)))
+        assertEquals(0, PickRanker.score(suggestion("C", support = 8.0, sma50 = 10.5)))
+        // Sample data has no metrics: nothing counts.
+        assertEquals(0, PickRanker.score(suggestion("D", atr = null, sma20 = null, sma50 = null, volumeRatio = null)))
+    }
+
+    @Test fun cleanPullbackIsActionableWithRiskReward() {
+        val r = PickRanker.rank(listOf(suggestion("A"))).getValue("A")
+        assertTrue(r.actionable)
+        assertEquals(10.0 / 3.0, r.riskReward!!, 1e-9)
+        assertEquals(10.0, r.upsidePercent, 1e-9)
+        assertEquals(3.0, r.riskPercent!!, 1e-9)
+        assertEquals(1, r.position)
+    }
+
+    @Test fun buySetupOutranksHigherScoringRangeWithNoTrigger() {
+        val ranks = PickRanker.rank(
+            listOf(
+                suggestion("RANGE", setupType = SetupAnalyzer.SETUP_RANGE, volumeRatio = 2.0),
+                suggestion("BUY"),
+            ),
+        )
+        assertFalse(ranks.getValue("RANGE").actionable)
+        assertTrue(ranks.getValue("RANGE").points > ranks.getValue("BUY").points)
+        assertEquals(1, ranks.getValue("BUY").position)
+        assertEquals(2, ranks.getValue("RANGE").position)
+    }
+
+    @Test fun rewardBelowTheAppMinimumIsNotActionable() {
+        // Target 10.4: R:R 1.33, under the 1:2 minimum the trade signal uses.
+        assertFalse(PickRanker.rank(listOf(suggestion("A", resistance = 10.4))).getValue("A").actionable)
+    }
+
+    @Test fun riskRewardIsCappedSoAThinStopCannotWinAlone() {
+        val ranks = PickRanker.rank(
+            listOf(
+                // Score 1 (near support only), R:R 800 from a hair-thin stop, no trigger.
+                suggestion("THIN", setupType = SetupAnalyzer.SETUP_RANGE, support = 9.99, atr = 0.01, resistance = 20.0, sma50 = 10.5),
+                suggestion("SOLID", setupType = SetupAnalyzer.SETUP_RANGE, volumeRatio = 2.0),
+            ),
+        )
+        assertEquals(1, ranks.getValue("SOLID").position)
+    }
+
+    @Test fun projectedTargetAndShariahAdjustPoints() {
+        val ranks = PickRanker.rank(
+            listOf(
+                suggestion("PLAIN", shariah = ShariahStatus.UNVERIFIED),
+                suggestion("PROJ", shariah = ShariahStatus.UNVERIFIED, riskWarning = "At range highs: resistance is projected (3 × ATR), not tested."),
+                suggestion("HALAL"),
+            ),
+        )
+        assertTrue(ranks.getValue("PROJ").targetProjected)
+        assertEquals(listOf("HALAL", "PLAIN", "PROJ"), ranks.entries.sortedBy { it.value.position }.map { it.key })
+    }
+
+    @Test fun mixesMarketsAndSortsTheFilteredList() {
+        val all = listOf(
+            suggestion("US-WAIT", AssetClass.US_STOCK, resistance = 10.4),
+            suggestion("CR-BUY", AssetClass.CRYPTO),
+            suggestion("MY-RANGE", setupType = SetupAnalyzer.SETUP_RANGE),
+        )
+        val ranks = PickRanker.rank(all)
+        assertEquals(listOf("CR-BUY", "US-WAIT"), all.filterAndRank(WatchlistFilters(), ranks).map { it.id })
+        assertEquals(3, all.filterAndRank(WatchlistFilters(picksOnly = false), ranks).size)
+    }
+}
