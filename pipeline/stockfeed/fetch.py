@@ -75,8 +75,8 @@ def bursa_universe() -> list[Instrument]:
     return out
 
 
-def download_histories(tickers: list[str]) -> dict[str, PriceHistory]:
-    """Daily OHLCV + dividends for many tickers, in batched requests."""
+def download_histories(tickers: list[str], period: str = HISTORY_PERIOD) -> dict[str, PriceHistory]:
+    """Daily OHLCV + dividends for many tickers, in batched requests. `period` is a yfinance period (9mo, 2y)."""
     import yfinance as yf
 
     histories: dict[str, PriceHistory] = {}
@@ -84,7 +84,7 @@ def download_histories(tickers: list[str]) -> dict[str, PriceHistory]:
         chunk = tickers[start : start + CHUNK]
         frame = yf.download(
             chunk,
-            period=HISTORY_PERIOD,
+            period=period,
             interval="1d",
             group_by="ticker",
             auto_adjust=False,
@@ -108,8 +108,9 @@ def _to_history(df) -> PriceHistory | None:
     df = df.dropna(subset=["Open", "High", "Low", "Close"])
     if df.empty:
         return None
-    candles, dividends = [], []
+    candles, dividends, dates = [], [], []
     for ts, row in df.iterrows():
+        dates.append(_as_date(ts))
         volume = row.get("Volume")
         candles.append(
             sa.Candle(
@@ -123,7 +124,7 @@ def _to_history(df) -> PriceHistory | None:
         div = row.get("Dividends")
         if div is not None and not math.isnan(div) and div > 0:
             dividends.append((_as_date(ts), float(div)))
-    return PriceHistory(candles=candles, last_bar_date=_as_date(df.index[-1]), dividends=dividends)
+    return PriceHistory(candles=candles, last_bar_date=_as_date(df.index[-1]), dividends=dividends, dates=dates)
 
 
 def _as_date(ts) -> date:

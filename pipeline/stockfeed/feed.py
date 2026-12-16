@@ -41,6 +41,8 @@ class PriceHistory:
     candles: list[sa.Candle]
     last_bar_date: date
     dividends: list[tuple[date, float]] = field(default_factory=list)
+    # Date of each candle, same order, when known (needed to check outcomes after a pick date).
+    dates: list[date] = field(default_factory=list)
 
     @property
     def avg_traded_value(self) -> float:
@@ -157,6 +159,12 @@ def _suggestion(asset_class: str, inst: Instrument, history: PriceHistory, statu
         "volumeRatio": round(analysis.volume_ratio, 3) if analysis.volume_ratio is not None else None,
         "score": analysis.score,
         "code": code,
+        # Yahoo ticker, used by the ranking history to look the stock up again.
+        "ticker": inst.ticker,
+        # Last closed bar (dated generatedDate): the app records trade outcomes from its high and low.
+        "barOpen": _r(candles[-1].open),
+        "barHigh": _r(candles[-1].high),
+        "barLow": _r(candles[-1].low),
         "_traded_value": history.avg_traded_value,
     }
 

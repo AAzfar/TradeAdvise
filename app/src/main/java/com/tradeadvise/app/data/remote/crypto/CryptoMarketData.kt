@@ -278,6 +278,13 @@ class CryptoSuggestionSource @Inject constructor(
         )
     }
 
+    /**
+     * The last daily candles of a tracked coin ("BTC"), oldest first; the newest is still forming.
+     * null when the coin isn't tracked. Used for plan alerts and trade outcomes.
+     */
+    suspend fun fetchDailyCandles(base: String): List<Candle>? =
+        CryptoAssetCatalog.assets.firstOrNull { it.base == base }?.let { fetchCandles(it) }
+
     private suspend fun fetchCandles(asset: TrackedCryptoAsset): List<Candle> = when (asset.provider) {
         CryptoProvider.BINANCE -> BinanceKlineParser.parse(fetchBinance(asset.exchangeSymbol))
         CryptoProvider.BITGET -> BitgetCandleParser.parse(

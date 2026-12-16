@@ -24,7 +24,7 @@ import javax.inject.Provider
         TradePlanSessionEntity::class,
         DailySuggestionEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -59,6 +59,19 @@ abstract class AppDatabase : RoomDatabase() {
                         "UPDATE checklist_rules SET autoCheck = ? WHERE isDefault = 1 AND title = ?",
                         arrayOf<Any>(check.name, title),
                     )
+                }
+            }
+        }
+
+        /** v4: trade_plan_sessions gains automatic outcomes; daily_suggestions gains the last daily bar. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trade_plan_sessions ADD COLUMN executedAt INTEGER")
+                db.execSQL("ALTER TABLE trade_plan_sessions ADD COLUMN outcome TEXT")
+                db.execSQL("ALTER TABLE trade_plan_sessions ADD COLUMN exitPrice REAL")
+                db.execSQL("ALTER TABLE trade_plan_sessions ADD COLUMN closedAt INTEGER")
+                listOf("barOpen", "barHigh", "barLow").forEach {
+                    db.execSQL("ALTER TABLE daily_suggestions ADD COLUMN $it REAL")
                 }
             }
         }

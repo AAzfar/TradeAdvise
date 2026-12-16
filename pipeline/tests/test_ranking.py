@@ -1,0 +1,177 @@
+"""Offline tests for the ranking port, the outcome simulation and the history files.
+
+The ranking cases mirror the app's PickRankerTest.kt, so the Kotlin and Python rankings stay in step.
+"""
+from __future__ import annotations
+
+import csv
+import sys
+import tempfile
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import record_history  # noqa: E402
+from stockfeed import feed, outcomes, ranking  # noqa: E402
+from stockfeed import setup_analyzer as sa  # noqa: E402
+from stockfeed.outcomes import Pick  # noqa: E402
+
+
+def suggestion(sid, asset_class="MY_STOCK", setup=sa.SETUP_PULLBACK, price=10.0, support=9.8, resistance=11.0,
+               atr=0.4, sma20=9.9, sma50=9.5, volume=1.0, shariah="SHARIAH_COMPLIANT", warning=""):
+    """Defaults: a clean uptrend pullback. Price 10, stop 9.8 − 0.25 × 0.4 = 9.7, target 11 → R:R 3.33."""
+    return {
+        "id": sid, "symbol": sid, "assetClass": asset_class, "setupType": setup, "referencePrice": price,
+        "keySupport": support, "keyResistance": resistance, "atr": atr, "sma20": sma20, "sma50": sma50,
+        "volumeRatio": volume, "shariahStatus": shariah, "riskWarning": warning,
+    }
+
+
+class RankingParity(unittest.TestCase):
+    """Same cases as PickRankerTest.kt."""
+
+    def test_score(self):
+        self.assertEqual(2, ranking.score(suggestion("A")))
+        self.assertEqual(3, ranking.score(suggestion("B", volume=1.5)))
+        self.assertEqual(0, ranking.score(suggestion("C", support=8.0, sma50=10.5)))
+        self.assertEqual(0, ranking.score(suggestion("D", atr=None, sma20=None, sma50=None, volume=None)))
+
+    def test_clean_pullback_is_actionable(self):
+        r = ranking.rank([suggestion("A")])["A"]
+        self.assertTrue(r.actionable)
+        self.assertAlmostEqual(10.0 / 3.0, r.risk_reward)
+        self.assertAlmostEqual(10.0, r.upside_percent)
+        self.assertEqual(1, r.position)
+
+    def test_buy_setup_outranks_higher_scoring_range(self):
+        ranks = ranking.rank([suggestion("RANGE", setup=sa.SETUP_RANGE, volume=2.0), suggestion("BUY")])
+        self.assertFalse(ranks["RANGE"].actionable)
+        self.assertGreater(ranks["RANGE"].points, ranks["BUY"].points)
+        self.assertEqual((1, 2), (ranks["BUY"].position, ranks["RANGE"].position))
+
+    def test_reward_below_minimum_is_not_actionable(self):
+        self.assertFalse(ranking.rank([suggestion("A", resistance=10.4)])["A"].actionable)
+
+    def test_rr_cap(self):
+        ranks = ranking.rank([
+            suggestion("THIN", setup=sa.SETUP_RANGE, support=9.99, atr=0.01, resistance=20.0, sma50=10.5),
+            suggestion("SOLID", setup=sa.SETUP_RANGE, volume=2.0),
+        ])
+        self.assertEqual(1, ranks["SOLID"].position)
+
+    def test_projected_target_and_shariah(self):
+        ranks = ranking.rank([
+            suggestion("PLAIN", shariah="UNVERIFIED"),
+            suggestion("PROJ", shariah="UNVERIFIED", warning="At range highs: resistance is projected (3 × ATR), not tested."),
+            suggestion("HALAL"),
+        ])
+        self.assertTrue(ranks["PROJ"].target_projected)
+        self.assertEqual(["HALAL", "PLAIN", "PROJ"], sorted(ranks, key=lambda k: ranks[k].position))
+
+    def test_trend_and_stop_distance_rules(self):
+        # Price above SMA50 but SMA20 below it: no uptrend.
+        self.assertFalse(ranking.is_buy_setup(suggestion("A", sma20=9.4)))
+        # Stop 3.1 ATR away.
+        self.assertFalse(ranking.is_buy_setup(suggestion("B", support=8.86, atr=0.4, resistance=20.0)))
+        self.assertFalse(ranking.is_buy_setup(suggestion("C", shariah="NON_SHARIAH")))
+
+    def test_ticks(self):
+        self.assertEqual(9.69, ranking.round_down(9.699, "MY_STOCK"))
+        self.assertEqual(0.95, ranking.round_down(0.954, "MY_STOCK"))
+        self.assertEqual(0.955, ranking.round_down(0.957, "MY_STOCK"))
+        self.assertEqual(17.58, ranking.round_down(17.59, "MY_STOCK"))
+        self.assertEqual(237.61, ranking.round_nearest(237.6050, "US_STOCK"))
+        self.assertEqual(0.043791, ranking.round_down(0.0437912, "CRYPTO"))  # five significant figures
+
+
+def bars(*ohlc, start=date(2026, 12, 1)):
+    dates = [start + timedelta(days=i + 1) for i in range(len(ohlc))]
+    return dates, [sa.Candle(o, h, l, c, 100.0) for o, h, l, c in ohlc]
+
+
+PICK = Pick(date(2026, 12, 1), "MY_STOCK", "X", "X.KL", 1, True, 2, entry=10.0, stop=9.5, target=11.0)
+
+
+class Outcomes(unittest.TestCase):
+    def test_target_and_stop(self):
+        o = outcomes.simulate(PICK, *bars((10, 10.5, 9.8, 10.2), (10.3, 11.2, 10.1, 11.0)))
+        self.assertEqual((outcomes.TARGET, 2.0, 2), (o.result, o.r, o.bars))
+        o = outcomes.simulate(PICK, *bars((10, 10.2, 9.4, 9.6)))
+        self.assertEqual((outcomes.STOP, -1.0), (o.result, o.r))
+
+    def test_gaps_and_both_levels(self):
+        self.assertAlmostEqual(-1.6, outcomes.simulate(PICK, *bars((9.2, 9.6, 9.0, 9.3))).r)
+        self.assertAlmostEqual(2.8, outcomes.simulate(PICK, *bars((11.4, 11.8, 11.2, 11.5))).r)
+        self.assertEqual(outcomes.STOP, outcomes.simulate(PICK, *bars((10, 11.5, 9.0, 10))).result)
+
+    def test_ignores_bars_on_or_before_pick_date(self):
+        dates, cs = bars((10, 10.2, 9.0, 9.1), start=date(2026, 11, 30))  # dated 1 Dec = pick date
+        self.assertEqual(outcomes.PENDING, outcomes.simulate(PICK, dates, cs).result)
+
+    def test_timeout_and_pending(self):
+        flat = [(10, 10.3, 9.8, 10.1)] * outcomes.HORIZON
+        o = outcomes.simulate(PICK, *bars(*flat))
+        self.assertEqual(outcomes.TIMEOUT, o.result)
+        self.assertAlmostEqual(0.2, o.r)
+        self.assertEqual(outcomes.PENDING, outcomes.simulate(PICK, *bars(*flat[:3])).result)
+
+    def test_no_risk_is_untestable(self):
+        self.assertIsNone(outcomes.simulate(Pick(date(2026, 12, 1), "MY_STOCK", "X", "X", 1, True, 2, 9.0, 9.5, 11.0), *bars()))
+
+    def test_summary_and_verdict(self):
+        win, loss = outcomes.Outcome(outcomes.TARGET, 2.0, 3), outcomes.Outcome(outcomes.STOP, -1.0, 2)
+        top = Pick(date(2026, 12, 1), "MY_STOCK", "A", "A", 1, True, 2, 10, 9.5, 11)
+        low = Pick(date(2026, 12, 1), "US_STOCK", "B", "B", 150, False, 1, 10, 9.5, 11)
+        rows = outcomes.summarise([(top, win), (top, win), (low, loss)])
+        by = {g.label: g for g in rows}
+        self.assertEqual(3, by["All picks"].n)
+        self.assertAlmostEqual(1.0, by["All picks"].avg_r)
+        self.assertAlmostEqual(2.0, by["Buy setups"].avg_r)
+        self.assertAlmostEqual(-1.0, by["Rank 101+"].avg_r)
+        self.assertNotIn("Rank 11-25", by)  # empty groups are left out
+        text = outcomes.verdict(rows)
+        self.assertIn("Buy setups averaged +2.00R", text)
+        self.assertIn("better than the rest", text)
+        md = outcomes.render_markdown("T", rows, ["note"], pending=4)
+        self.assertIn("| Buy setups | 2 | 100% | 0% | 0% | +2.00 | +4.0 |", md)
+        self.assertIn("4 picks are still within", md)
+
+
+class History(unittest.TestCase):
+    def test_writes_one_file_per_market_and_date_once(self):
+        doc = {
+            "markets": {"MY_STOCK": {"asOf": "2026-12-15"}, "US_STOCK": {"asOf": "2026-12-14"}},
+            "suggestions": [
+                {**suggestion("MY-1", resistance=10.4), "ticker": "1.KL", "generatedDate": "2026-12-15"},
+                {**suggestion("MY-2"), "ticker": "2.KL", "generatedDate": "2026-12-15"},
+                {**suggestion("US-A", "US_STOCK"), "ticker": "A", "generatedDate": "2026-12-14"},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            written = record_history.record(doc, out)
+            self.assertEqual({"2026-12-15_MY_STOCK.csv", "2026-12-14_US_STOCK.csv"}, {p.name for p in written})
+            with (out / "picks" / "2026-12-15_MY_STOCK.csv").open(encoding="utf-8") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(["MY-2", "MY-1"], [r["symbol"] for r in rows])  # sorted by rank
+            self.assertEqual(["1", "0"], [r["actionable"] for r in rows])
+            self.assertEqual("9.7", rows[0]["stop"])
+            # The next run republishes the same dates: nothing new.
+            self.assertEqual([], record_history.record(doc, out))
+
+
+class FeedFields(unittest.TestCase):
+    def test_feed_carries_ticker_last_bar_and_dates(self):
+        cs = [sa.Candle(10, 10.5 + i % 2, 9.5, 10 + (i % 3) * 0.1, 100.0) for i in range(60)]
+        dates = [date(2026, 10, 1) + timedelta(days=i) for i in range(60)]
+        h = feed.PriceHistory(candles=cs, last_bar_date=dates[-1], dates=dates)
+        universe = [feed.Instrument("NVDA", "NVDA", "NVIDIA", 1.0, "Information Technology", "Semiconductors")]
+        s = feed.build_market(feed.US_STOCK, universe, {"NVDA": h}).suggestions[0]
+        self.assertEqual("NVDA", s["ticker"])
+        self.assertEqual((cs[-1].open, cs[-1].high, cs[-1].low), (s["barOpen"], s["barHigh"], s["barLow"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

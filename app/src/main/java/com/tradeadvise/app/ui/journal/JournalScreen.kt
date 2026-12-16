@@ -45,6 +45,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tradeadvise.app.domain.model.JournalStats
+import com.tradeadvise.app.domain.model.TradeOutcome
+import com.tradeadvise.app.domain.model.TradeResults
+import com.tradeadvise.app.ui.components.MetaBadge
+import java.util.Locale
 import com.tradeadvise.app.domain.model.TradePlanSession
 import com.tradeadvise.app.domain.model.TradeStatus
 import com.tradeadvise.app.domain.trade.PositionSizingCalculator
@@ -151,6 +155,46 @@ fun JournalScreen(
 
 @Composable
 private fun StatsHeader(stats: JournalStats) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PlanStatsRow(stats)
+        ResultsRow(stats.results)
+        val byMarket = stats.resultsByMarket.entries.joinToString(" · ") { (market, r) ->
+            "${market.label}: ${r.wins}/${r.closedTrades} won, ${signedR(r.totalR)}"
+        }
+        val open = if (stats.openTrades > 0) "${stats.openTrades} open ${if (stats.openTrades == 1) "trade" else "trades"} tracked automatically" else null
+        listOfNotNull(byMarket.ifBlank { null }, open).takeIf { it.isNotEmpty() }?.let { lines ->
+            Text(
+                lines.joinToString("\n"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Results of closed trades: how many, how often they won, and the average R (expectancy). */
+@Composable
+private fun ResultsRow(results: TradeResults) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        StatTile("Closed trades", results.closedTrades.toString(), Modifier.weight(1f))
+        StatTile(
+            "Win rate",
+            Formatters.percent(results.winRatePercent, 0),
+            Modifier.weight(1f),
+        )
+        StatTile(
+            "Avg result",
+            results.averageR?.let { signedR(it) } ?: "—",
+            Modifier.weight(1f),
+            valueColor = results.averageR?.let { if (it > 0.0) ProfitGreen else LossRed },
+        )
+    }
+}
+
+private fun signedR(r: Double) = String.format(Locale.US, "%+.2fR", r)
+
+@Composable
+private fun PlanStatsRow(stats: JournalStats) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StatTile("Logged plans", stats.totalPlans.toString(), Modifier.weight(1f))
         StatTile(
@@ -288,6 +332,8 @@ private fun TradePlanCard(
                 }
             }
 
+            OutcomeLine(session)
+
             if (session.notes.isNotBlank()) {
                 Text("“${session.notes}”", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Light)
             }
@@ -301,6 +347,37 @@ private fun TradePlanCard(
                 }
                 TextButton(onClick = onDelete) { Text("Delete", color = LossRed) }
             }
+        }
+    }
+}
+
+/** Executed trades: the recorded result, or that it's still open and being tracked. */
+@Composable
+private fun OutcomeLine(session: TradePlanSession) {
+    if (session.status != TradeStatus.EXECUTED) return
+    val ac = session.assetClass
+    val outcome = session.outcome
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (outcome == null) {
+            MetaBadge("Open", WarningAmber)
+            Text(
+                "Tracking: closes automatically at the stop or the target.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            val won = outcome == TradeOutcome.TARGET_HIT
+            MetaBadge(outcome.label, if (won) ProfitGreen else LossRed, filled = true)
+            val r = session.rMultiple?.let { signedR(it) }
+            Text(
+                listOfNotNull(
+                    session.exitPrice?.let { "Exit ${Formatters.price(it, ac)}" },
+                    r,
+                    session.closedAt?.let { Formatters.dateTime(it) },
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (won) ProfitGreen else LossRed,
+            )
         }
     }
 }

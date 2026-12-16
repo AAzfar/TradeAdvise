@@ -150,6 +150,7 @@ class ChecklistRepositoryImpl @Inject constructor(
 @Singleton
 class TradePlanRepositoryImpl @Inject constructor(
     private val dao: TradePlanSessionDao,
+    private val clock: Clock,
     @IoDispatcher private val io: CoroutineDispatcher,
 ) : TradePlanRepository {
 
@@ -161,7 +162,7 @@ class TradePlanRepositoryImpl @Inject constructor(
     }
 
     override suspend fun updateStatus(id: Long, status: TradeStatus) = withContext(io) {
-        dao.updateStatus(id, status)
+        if (status == TradeStatus.EXECUTED) dao.markExecuted(id, clock.millis()) else dao.updateStatus(id, status)
     }
 
     override suspend fun delete(id: Long) = withContext(io) {

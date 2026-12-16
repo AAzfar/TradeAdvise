@@ -51,6 +51,10 @@ data class DailySuggestion(
     /** Average daily traded value over 20 days, in the quote currency (RM, US$, USDT). */
     val avgDailyValue: Double? = null,
     val volumeRatio: Double? = null,
+    // Last closed daily bar (stocks, from the feed), dated generatedDate. Used to record trade outcomes.
+    val barOpen: Double? = null,
+    val barHigh: Double? = null,
+    val barLow: Double? = null,
 ) {
     val isLive: Boolean get() = dataSource != null
 
@@ -93,13 +97,55 @@ data class TradePlanSession(
     val notes: String,
     val checklistSnapshot: List<ChecklistSnapshotItem>,
     val createdAt: Long,
-)
+    /** When the plan was marked executed; null for plans executed before this was recorded. */
+    val executedAt: Long? = null,
+    /** Set automatically once price reaches the stop or the target; null = open (or not executed). */
+    val outcome: TradeOutcome? = null,
+    val exitPrice: Double? = null,
+    val closedAt: Long? = null,
+) {
+    /** Result in multiples of the planned risk: +2.0 = won twice the risk, −1.0 = lost the planned risk. */
+    val rMultiple: Double?
+        get() {
+            val exit = exitPrice ?: return null
+            val risk = entryPrice - stopLossPrice
+            return if (risk > 0.0) (exit - entryPrice) / risk else null
+        }
+
+    val isOpenTrade: Boolean get() = status == TradeStatus.EXECUTED && outcome == null
+}
+
+/** Results of trades that have ended (target hit or stopped out). */
+data class TradeResults(
+    val closedTrades: Int,
+    val wins: Int,
+    /** Sum of R multiples: +3.0 = three times the planned risk gained overall. */
+    val totalR: Double,
+) {
+    val winRatePercent: Double? get() = if (closedTrades == 0) null else wins * 100.0 / closedTrades
+    /** Average R per closed trade (expectancy). Positive = the trades made money on average. */
+    val averageR: Double? get() = if (closedTrades == 0) null else totalR / closedTrades
+
+    companion object {
+        val EMPTY = TradeResults(0, 0, 0.0)
+
+        fun from(sessions: List<TradePlanSession>): TradeResults {
+            val closed = sessions.mapNotNull { s -> s.rMultiple?.takeIf { s.outcome != null } }
+            return TradeResults(closed.size, closed.count { it > 0.0 }, closed.sum())
+        }
+    }
+}
 
 data class JournalStats(
     val totalPlans: Int,
     val averageRiskReward: Double?,
     /** Share of logged plans (0..100) that passed every mandatory check. */
     val complianceRatePercent: Double?,
+    val results: TradeResults = TradeResults.EMPTY,
+    /** Results split by market, only markets with at least one closed trade. */
+    val resultsByMarket: Map<AssetClass, TradeResults> = emptyMap(),
+    /** Executed trades still waiting for their stop or target. */
+    val openTrades: Int = 0,
 ) {
     companion object {
         fun from(sessions: List<TradePlanSession>): JournalStats {
@@ -111,6 +157,11 @@ data class JournalStats(
                 totalPlans = sessions.size,
                 averageRiskReward = avgRr,
                 complianceRatePercent = compliant * 100.0 / sessions.size,
+                results = TradeResults.from(sessions),
+                resultsByMarket = sessions.groupBy { it.assetClass }
+                    .mapValues { (_, list) -> TradeResults.from(list) }
+                    .filterValues { it.closedTrades > 0 },
+                openTrades = sessions.count { it.isOpenTrade },
             )
         }
     }

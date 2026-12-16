@@ -55,3 +55,28 @@ jobs:
           # Single-commit branch, force-pushed: the feed has no history worth keeping.
           git push -q -f "https://x-access-token:${FEED_TOKEN}@github.com/${FEED_REPO}.git" feed
           echo "Published https://raw.githubusercontent.com/${FEED_REPO}/feed/daily_suggestions.json"
+
+      # Saves today's ranked picks to the `history` branch of this repository, so the weekly
+      # "Ranking check" workflow can test how they did. Never blocks publishing the feed.
+      - name: Record ranking history
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          dir="$RUNNER_TEMP/history"
+          url="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if git ls-remote --exit-code --heads "$url" history > /dev/null; then
+            git clone -q --depth 1 --branch history "$url" "$dir"
+          else
+            git init -q -b history "$dir"
+            git -C "$dir" remote add origin "$url"
+          fi
+          python record_history.py --feed "$RUNNER_TEMP/feed/daily_suggestions.json" --dir "$dir"
+          cd "$dir"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "No new picks to record."; exit 0; fi
+          git commit -q -m "Picks $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q origin history || { git pull -q --rebase origin history && git push -q origin history; }

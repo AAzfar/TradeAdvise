@@ -6,6 +6,7 @@ import androidx.room.PrimaryKey
 import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.RuleCategory
 import com.tradeadvise.app.domain.model.ShariahStatus
+import com.tradeadvise.app.domain.model.TradeOutcome
 import com.tradeadvise.app.domain.model.TradeStatus
 
 // Enum columns use Room's built-in enum <-> TEXT (enum name) adapter.
@@ -50,6 +51,11 @@ data class TradePlanSessionEntity(
     /** JSON array of ChecklistSnapshotItem. */
     val checklistSnapshotJson: String,
     val createdAt: Long,
+    // Added in DB version 4: automatic trade outcomes.
+    val executedAt: Long? = null,
+    val outcome: TradeOutcome? = null,
+    val exitPrice: Double? = null,
+    val closedAt: Long? = null,
 )
 
 @Entity(tableName = "daily_suggestions", indices = [Index("assetClass"), Index("generatedDate")])
@@ -85,4 +91,8 @@ data class DailySuggestionEntity(
     val sma50: Double? = null,
     val avgDailyValue: Double? = null,
     val volumeRatio: Double? = null,
+    // Added in DB version 4: last closed daily bar.
+    val barOpen: Double? = null,
+    val barHigh: Double? = null,
+    val barLow: Double? = null,
 )

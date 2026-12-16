@@ -13,6 +13,7 @@ import com.tradeadvise.app.data.local.entity.DailySuggestionEntity
 import com.tradeadvise.app.data.local.entity.TradePlanSessionEntity
 import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.RuleCategory
+import com.tradeadvise.app.domain.model.TradeOutcome
 import com.tradeadvise.app.domain.model.TradeStatus
 import kotlinx.coroutines.flow.Flow
 
@@ -102,6 +103,13 @@ interface TradePlanSessionDao {
 
     @Query("UPDATE trade_plan_sessions SET status = :status WHERE id = :id")
     suspend fun updateStatus(id: Long, status: TradeStatus)
+
+    /** Marks a plan executed and stamps the time once; outcome tracking starts from it. */
+    @Query("UPDATE trade_plan_sessions SET status = 'EXECUTED', executedAt = COALESCE(executedAt, :at) WHERE id = :id")
+    suspend fun markExecuted(id: Long, at: Long)
+
+    @Query("UPDATE trade_plan_sessions SET outcome = :outcome, exitPrice = :exitPrice, closedAt = :closedAt WHERE id = :id AND outcome IS NULL")
+    suspend fun setOutcome(id: Long, outcome: TradeOutcome, exitPrice: Double, closedAt: Long)
 
     @Query("DELETE FROM trade_plan_sessions WHERE id = :id")
     suspend fun delete(id: Long)

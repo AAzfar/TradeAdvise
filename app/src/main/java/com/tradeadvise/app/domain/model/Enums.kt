@@ -22,6 +22,12 @@ enum class RuleCategory(val displayName: String) {
     SHARIAH("Shariah & Corporate Events"),
 }
 
+/** How an executed trade ended, recorded automatically from prices. null on a plan = still open. */
+enum class TradeOutcome(val label: String) {
+    TARGET_HIT("Target hit"),
+    STOPPED_OUT("Stopped out"),
+}
+
 enum class TradeStatus(val label: String) {
     DRAFT("Draft"),
     APPROVED("Approved"),

@@ -25,6 +25,7 @@ An Android app that enforces trading discipline for **Bursa Malaysia stocks, US 
   A plan that fails can still be saved as a **draft**, which lowers your discipline rate.
 - **Alerts.** The bell on the watchlist turns two notifications on or off. **Morning buy setups:** after the 08:00 refresh, how many buy setups there are and the top 3 (nothing on a day with none). **Plan price alerts:** for approved and executed plans, entry reached, stop hit and target reached, each sent once per plan. Crypto plans are checked about every 15 minutes against the latest trade; stock plans use the last close from the watchlist, so they're checked after each refresh, and a stock that isn't on the watchlist can't be checked. The app asks for notification permission once on first launch (Android 13+); the bell dialog offers it again.
 - **Trade journal.** Shows every plan with its sizing, R:R, the Shariah, dividend and AGM labels recorded when it was logged, and the checklist as it was ticked. The header shows total plans, average planned R:R and **discipline rate**, which is the share of plans where every mandatory item was ticked. You can mark a plan executed, cancel it or delete it.
+- **Trade results, recorded automatically.** Once a plan is marked executed, the app records when it reaches its stop or target, with the exit price and the result in R (multiples of the planned risk: +2R won twice the risk, −1R lost it). The journal header shows closed trades, win rate and average R per trade, split by market. Crypto uses daily candles after the execution day plus the latest trade; stocks use the last closed daily bar from the feed, so a day the watchlist wasn't refreshed is missed. A gap through a level exits at the open, and a day that touches both levels counts as stopped out. Trades closed by hand at other prices aren't tracked.
 - **Checklist rules.** Universal rules plus extra rules for each market, grouped into Risk & Sizing, Setup & Liquidity, Catalysts & Discipline, and Shariah & Corporate Events. You can add, edit, delete and reorder rules, switch mandatory on or off, and reset to the defaults.
 - **Daily background refresh.** A WorkManager job refreshes the watchlist every day at 08:00 local time, before Bursa's pre-open. It needs a network connection and retries with backoff if it fails.
 
@@ -220,6 +221,18 @@ cd pipeline
 python -m unittest discover -s tests          # offline, no dependencies
 pip install -r requirements.txt
 python build_feed.py --out out/daily_suggestions.json
+```
+
+## Does the ranking work? (Ranking check)
+
+`pipeline/stockfeed/ranking.py` is a Python copy of the app's ranking (`PickRanking.kt` plus the buy-setup rule in `TradeSignal.kt`); change both together. Each feed run saves its ranked stock picks to the `history` branch (`picks/<date>_<market>.csv`). Every Saturday the **Ranking check** workflow tests them and writes `history/report.md`: each pick is bought at its close with the app's stop and target, and judged on the first level hit within 10 trading days. The report compares buy setups with the rest and rank buckets (1–10, 11–25, …) by win rate and average R.
+
+Recorded history needs a few weeks to mean anything. For an answer now, run **Ranking check** by hand with `backtest_days` (for example 60): it rebuilds past picks from price history and writes `history/backtest.md`. The backtest uses today's universe and Shariah list, so it's slightly optimistic. Crypto isn't included, because it's ranked on the phone.
+
+```bash
+cd pipeline
+python evaluate_ranking.py --backtest-days 60 --out out/backtest.md
+python evaluate_ranking.py --history ../history --out out/report.md
 ```
 
 ## Automated pre-trade checklist and trade signal

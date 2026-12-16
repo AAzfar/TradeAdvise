@@ -69,6 +69,9 @@ fun DailySuggestionDto.toEntity(fetchedAt: Long) = DailySuggestionEntity(
     sma50 = sma50,
     avgDailyValue = avgDailyValue,
     volumeRatio = volumeRatio,
+    barOpen = barOpen,
+    barHigh = barHigh,
+    barLow = barLow,
 )
 
 fun DailySuggestionEntity.toDomain() = DailySuggestion(
@@ -100,6 +103,9 @@ fun DailySuggestionEntity.toDomain() = DailySuggestion(
     sma50 = sma50,
     avgDailyValue = avgDailyValue,
     volumeRatio = volumeRatio,
+    barOpen = barOpen,
+    barHigh = barHigh,
+    barLow = barLow,
 )
 
 fun TradePlanSession.toEntity() = TradePlanSessionEntity(
@@ -126,6 +132,10 @@ fun TradePlanSession.toEntity() = TradePlanSessionEntity(
     notes = notes,
     checklistSnapshotJson = snapshotJson.encodeToString(snapshotSerializer, checklistSnapshot),
     createdAt = createdAt,
+    executedAt = executedAt,
+    outcome = outcome,
+    exitPrice = exitPrice,
+    closedAt = closedAt,
 )
 
 fun TradePlanSessionEntity.toDomain() = TradePlanSession(
@@ -158,4 +168,8 @@ fun TradePlanSessionEntity.toDomain() = TradePlanSession(
         emptyList()
     },
     createdAt = createdAt,
+    executedAt = executedAt,
+    outcome = outcome,
+    exitPrice = exitPrice,
+    closedAt = closedAt,
 )

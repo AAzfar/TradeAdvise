@@ -51,6 +51,10 @@ data class DailySuggestionDto(
     /** Average daily traded value over 20 days, in the quote currency (RM, US$, USDT). */
     val avgDailyValue: Double? = null,
     val volumeRatio: Double? = null,
+    // Last closed daily bar (stock feed only), dated generatedDate.
+    val barOpen: Double? = null,
+    val barHigh: Double? = null,
+    val barLow: Double? = null,
 )
 
 /**

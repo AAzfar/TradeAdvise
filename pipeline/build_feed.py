@@ -35,7 +35,9 @@ def drop_open_bar(history: feed.PriceHistory, market: str, now: datetime) -> fee
     tz, close = SESSION_CLOSE[market]
     local = now.astimezone(tz)
     if history.last_bar_date == local.date() and local.time() < close and len(history.candles) > 1:
-        return replace(history, candles=history.candles[:-1], last_bar_date=_previous_date(history, local.date()))
+        dates = history.dates[:-1]
+        last = dates[-1] if dates else _previous_date(history, local.date())
+        return replace(history, candles=history.candles[:-1], last_bar_date=last, dates=dates)
     return history
 
 
