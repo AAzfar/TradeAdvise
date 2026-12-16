@@ -1,6 +1,7 @@
 package com.tradeadvise.app.domain.trade
 
 import com.tradeadvise.app.domain.market.SetupAnalyzer
+import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.DailySuggestion
 import com.tradeadvise.app.domain.model.ShariahStatus
 import kotlin.math.min
@@ -28,7 +29,9 @@ data class PickRank(
  * 1. Actionable first: [TradeSignalEngine] returns a buy setup (trigger, uptrend, stop within 3 ATR, R:R ≥ 1:1.5).
  * 2. Then by points: setup score × 2, plus R:R capped at [RR_CAP] (so a hair-thin stop can't win alone),
  *    plus 1 for a real trigger, plus 0.5 for verified Shariah-compliant, minus 0.5 for a projected target,
- *    minus [BREAKOUT_PENALTY] for a breakout (breakouts did worst in the 250-day backtest).
+ *    minus [BREAKOUT_PENALTY] for a breakout (breakouts did worst in the 250-day backtest), and minus
+ *    [BURSA_BUY_SETUP_PENALTY] for a Bursa buy setup (they lost money in the backtest while US ones
+ *    didn't; it moves them down among buy setups, never below the setups that aren't buys).
  * 3. Ties by upside to resistance.
  */
 object PickRanker {
@@ -36,6 +39,7 @@ object PickRanker {
     const val VOLUME_SURGE_RATIO = 1.5
     const val RR_CAP = 4.0
     const val BREAKOUT_PENALTY = 2.0
+    const val BURSA_BUY_SETUP_PENALTY = 2.0
 
     fun rank(suggestions: List<DailySuggestion>): Map<String, PickRank> =
         suggestions
@@ -95,7 +99,8 @@ object PickRanker {
             (if (trigger) 1.0 else 0.0) +
             (if (s.shariahStatus == ShariahStatus.SHARIAH_COMPLIANT) 0.5 else 0.0) -
             (if (projected) 0.5 else 0.0) -
-            (if (s.setupType == SetupAnalyzer.SETUP_BREAKOUT) BREAKOUT_PENALTY else 0.0)
+            (if (s.setupType == SetupAnalyzer.SETUP_BREAKOUT) BREAKOUT_PENALTY else 0.0) -
+            (if (actionable && s.assetClass == AssetClass.MY_STOCK) BURSA_BUY_SETUP_PENALTY else 0.0)
         return Rating(
             score = score,
             riskReward = rr,

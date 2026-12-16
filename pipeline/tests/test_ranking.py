@@ -77,6 +77,15 @@ class RankingParity(unittest.TestCase):
         self.assertEqual(1, ranks["PUL"].position)
         self.assertAlmostEqual(ranking.BREAKOUT_PENALTY, ranks["PUL"].points - ranks["BRK"].points)
 
+    def test_bursa_buy_setups_rank_below_us_ones_but_above_waits(self):
+        ranks = ranking.rank([
+            suggestion("MY-BUY"),
+            suggestion("US-BUY", "US_STOCK"),
+            suggestion("US-WAIT", "US_STOCK", resistance=10.4),
+        ])
+        self.assertEqual(["US-BUY", "MY-BUY", "US-WAIT"], sorted(ranks, key=lambda k: ranks[k].position))
+        self.assertAlmostEqual(ranking.BURSA_BUY_SETUP_PENALTY, ranks["US-BUY"].points - ranks["MY-BUY"].points)
+
     def test_minimum_risk_reward_boundary(self):
         # Stop 9.6, risk 0.4: target 10.6 is exactly 1:1.5; 10.58 is just under.
         self.assertTrue(ranking.is_buy_setup(suggestion("A", resistance=10.6)))
@@ -190,7 +199,7 @@ class Outcomes(unittest.TestCase):
             [(p, outcomes.Outcome(outcomes.TARGET, 2.0, 3, date(2026, 12, 4)))], "backtest", 250, datetime(2026, 12, 19, 10, 0))
         self.assertEqual(1, data["schemaVersion"])
         self.assertEqual("2026-12-01", data["from"])
-        self.assertEqual({"stopBufferAtr": 0.5, "minRiskReward": 1.5, "breakoutPenalty": 2.0}, data["rule"])
+        self.assertEqual({"stopBufferAtr": 0.5, "minRiskReward": 1.5, "breakoutPenalty": 2.0, "bursaBuySetupPenalty": 2.0}, data["rule"])
         self.assertFalse(data["includesCosts"])
         self.assertEqual(1, data["buySetups"]["trades"])
 

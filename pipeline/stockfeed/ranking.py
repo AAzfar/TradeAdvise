@@ -23,6 +23,7 @@ NEAR_SUPPORT_ATR = 1.5
 VOLUME_SURGE_RATIO = 1.5
 RR_CAP = 4.0
 BREAKOUT_PENALTY = 2.0  # breakouts did worst in the backtest, so they rank lower
+BURSA_BUY_SETUP_PENALTY = 2.0  # Bursa buy setups lost money in the backtest; US ones didn't
 
 
 @dataclass(frozen=True)
@@ -120,7 +121,10 @@ def rank(suggestions: list[dict]) -> dict[str, Rank]:
             - (0.5 if projected else 0.0)
             - (BREAKOUT_PENALTY if s.get("setupType") == sa.SETUP_BREAKOUT else 0.0)
         )
-        rated.append((s, sc, rr, upside, is_buy_setup(s), projected, points, stop))
+        buy = is_buy_setup(s)
+        if buy and s.get("assetClass") == "MY_STOCK":
+            points -= BURSA_BUY_SETUP_PENALTY
+        rated.append((s, sc, rr, upside, buy, projected, points, stop))
 
     rated.sort(key=lambda r: (not r[4], -r[6], -r[3], r[0]["symbol"]))
     return {

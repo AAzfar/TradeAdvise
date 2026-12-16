@@ -150,6 +150,7 @@ def track_record_json(results: list, source: str, trading_days: int, generated: 
             "stopBufferAtr": ranking.STOP_BUFFER_ATR,
             "minRiskReward": ranking.MIN_RISK_REWARD,
             "breakoutPenalty": ranking.BREAKOUT_PENALTY,
+            "bursaBuySetupPenalty": ranking.BURSA_BUY_SETUP_PENALTY,
         },
         "from": tr["from"].isoformat() if tr["from"] else None,
         "to": tr["to"].isoformat() if tr["to"] else None,

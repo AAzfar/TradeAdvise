@@ -110,6 +110,19 @@ class PickRankerTest {
         assertEquals(PickRanker.BREAKOUT_PENALTY, ranks.getValue("PUL").points - ranks.getValue("BRK").points, 1e-9)
     }
 
+    @Test fun bursaBuySetupsRankBelowUsOnesButAboveWaits() {
+        val ranks = PickRanker.rank(
+            listOf(
+                // Same levels and score: only the market differs. "MY-BUY" sorts first alphabetically.
+                suggestion("MY-BUY"),
+                suggestion("US-BUY", AssetClass.US_STOCK),
+                suggestion("US-WAIT", AssetClass.US_STOCK, resistance = 10.4),
+            ),
+        )
+        assertEquals(listOf("US-BUY", "MY-BUY", "US-WAIT"), ranks.entries.sortedBy { it.value.position }.map { it.key })
+        assertEquals(PickRanker.BURSA_BUY_SETUP_PENALTY, ranks.getValue("US-BUY").points - ranks.getValue("MY-BUY").points, 1e-9)
+    }
+
     @Test fun mixesMarketsAndSortsTheFilteredList() {
         val all = listOf(
             suggestion("US-WAIT", AssetClass.US_STOCK, resistance = 10.4),
