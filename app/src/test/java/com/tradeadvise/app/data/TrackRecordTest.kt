@@ -19,14 +19,22 @@ class TrackRecordTest {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
     /** Shape written by pipeline/evaluate_ranking.py --track-record. */
-    private fun file(avgR: Double = -0.019, stop: Double = 0.5, schema: Int = 1, trades: Int = 995) = """
+    private fun file(
+        avgR: Double = -0.019,
+        stop: Double = 0.5,
+        schema: Int = 1,
+        trades: Int = 995,
+        vbRule: String = ""","volumeBreakout":{"stopAtr":1.0,"targetR":3.0,"holdDays":20}""",
+        vbStats: String = "null",
+    ) = """
         {"schemaVersion":$schema,"generatedAt":"2026-12-19T10:00:00+08:00","source":"backtest",
-         "rule":{"stopBufferAtr":$stop,"minRiskReward":1.5,"breakoutPenalty":2.0},
+         "rule":{"stopBufferAtr":$stop,"minRiskReward":1.5,"breakoutPenalty":2.0$vbRule},
          "from":"2025-12-02","to":"2026-11-18","tradingDays":250,"horizonDays":10,
          "buySetups":{"trades":$trades,"avgR":$avgR,"totalR":-19.0,"winRatePercent":33.8,"targetHitPercent":25.3,"stoppedPercent":63.8},
          "byMarket":{"MY_STOCK":{"trades":373,"avgR":-0.044,"totalR":-16.3,"winRatePercent":33.0,"targetHitPercent":22.3,"stoppedPercent":63.3},
                      "US_STOCK":{"trades":622,"avgR":-0.004,"totalR":-2.7,"winRatePercent":34.2,"targetHitPercent":27.2,"stoppedPercent":64.1},
                      "SOMETHING_NEW":{"trades":1,"avgR":1.0}},
+         "volumeBreakouts":$vbStats,
          "includesCosts":false}
     """.trimIndent()
 
@@ -70,7 +78,17 @@ class TrackRecordTest {
     fun flagsAResultTestedWithAnotherRule() {
         val tr = parse(file(stop = 0.25))!!
         assertFalse(tr.matchesAppRule)
-        assertTrue(TrackRecordText.detail(tr).contains("older stop or R:R rule"))
+        assertTrue(TrackRecordText.detail(tr).contains("Tested with an older rule"))
+        // A file from before volume breakouts existed was tested without them.
+        assertFalse(parse(file(vbRule = ""))!!.matchesAppRule)
+    }
+
+    @Test
+    fun showsVolumeBreakoutResults() {
+        val tr = parse(file(vbStats = """{"trades":120,"avgR":0.113,"totalR":13.6,"winRatePercent":39.0,"targetHitPercent":20.0,"stoppedPercent":55.0}"""))!!
+        assertEquals(120, tr.volumeBreakouts!!.trades)
+        assertTrue(TrackRecordText.detail(tr).contains(" · Volume breakouts +0.11R (120) · "))
+        assertNull(parse(file(vbStats = """{"trades":0,"avgR":0.0}"""))!!.volumeBreakouts)
     }
 
     @Test

@@ -5,6 +5,9 @@ import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.ShariahStatus
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.log10
@@ -29,6 +32,8 @@ data class TradeSignal(
     val takeProfit: Double?,
     val riskReward: Double?,
     val reasons: List<String>,
+    /** Trading days to hold before selling at the close if neither level is hit; null = no time exit. */
+    val holdDays: Int? = null,
 )
 
 object TradeSignalEngine {
@@ -37,6 +42,10 @@ object TradeSignalEngine {
 
     /** A stop further than this from entry needs a better entry first. */
     const val MAX_STOP_DISTANCE_ATR = 3.0
+
+    /** ATRs between the stop and key support: a volume breakout's stop sits 1 ATR under the broken level. */
+    fun stopBufferAtr(setupType: String?): Double =
+        if (setupType == SetupAnalyzer.SETUP_VOLUME_BREAKOUT) SetupAnalyzer.VOLUME_BREAKOUT_STOP_ATR else STOP_BUFFER_ATR
 
     fun suggest(m: MarketContext): TradeSignal? {
         if (m.shariahStatus == ShariahStatus.NON_SHARIAH) {
@@ -48,7 +57,9 @@ object TradeSignalEngine {
         val atr = m.atr?.takeIf { it > 0.0 } ?: return null
         val ac = m.assetClass
 
-        val stop = PriceTicks.roundDown(support - STOP_BUFFER_ATR * atr, ac).takeIf { it > 0.0 } ?: return null
+        val volumeBreakout = m.setupType == SetupAnalyzer.SETUP_VOLUME_BREAKOUT
+        val buffer = stopBufferAtr(m.setupType)
+        val stop = PriceTicks.roundDown(support - buffer * atr, ac).takeIf { it > 0.0 } ?: return null
         val entry = PriceTicks.roundNearest(price, ac)
         val target = PriceTicks.roundDown(resistance, ac)
         val minRr = PositionSizingCalculator.MIN_RISK_REWARD
@@ -60,7 +71,11 @@ object TradeSignalEngine {
         val reasons = mutableListOf<String>()
         reasons += "Support ${AutoChecklist.num(support)}, resistance ${AutoChecklist.num(resistance)}, " +
             "daily range (ATR) ${AutoChecklist.num(atr)}."
-        reasons += "Stop ${AutoChecklist.num(stop)} = support − ${STOP_BUFFER_ATR} × ATR."
+        reasons += if (volumeBreakout) {
+            "Stop ${AutoChecklist.num(stop)} = broken level − ${dec(buffer)} × ATR; target = ${dec(SetupAnalyzer.VOLUME_BREAKOUT_TARGET_R)}R from entry."
+        } else {
+            "Stop ${AutoChecklist.num(stop)} = support − $buffer × ATR."
+        }
 
         val trendKnown = m.sma50 != null && m.sma20 != null
         val trendUp = trendKnown && price > m.sma50!! && m.sma20!! > m.sma50
@@ -92,6 +107,17 @@ object TradeSignalEngine {
             )
         }
 
+        if (volumeBreakout && risk > 0.0 && rr != null && rr + 1e-9 >= minRr) {
+            // The tested rule: no trend filter or stop cap (ADX or a squeeze stands in for them).
+            reasons.add(0, "Volume breakout with 1:${dec(rr)} reward: a close above the 20-day high on heavy volume.")
+            reasons += "Time exit: sell at the close after ${SetupAnalyzer.VOLUME_BREAKOUT_HOLD_DAYS} trading days if neither level is hit. " +
+                "That is how the rule was tested."
+            return TradeSignal(
+                SignalAction.BUY_SETUP, SetupAnalyzer.SETUP_VOLUME_BREAKOUT, entry, stop, target, rr, reasons,
+                holdDays = SetupAnalyzer.VOLUME_BREAKOUT_HOLD_DAYS,
+            )
+        }
+
         return when {
             risk <= 0.0 -> wait("Below support", "Price is at or under the stop level: wait for a close back above support.")
             m.setupType == SetupAnalyzer.SETUP_RANGE ->
@@ -107,6 +133,24 @@ object TradeSignalEngine {
             }
         }
     }
+
+    /** The date [days] weekdays after [from] (exchange holidays aren't known, so it can be a day or two early). */
+    fun timeExitDate(from: LocalDate, days: Int): LocalDate {
+        var d = from
+        var left = days
+        while (left > 0) {
+            d = d.plusDays(1)
+            if (d.dayOfWeek != DayOfWeek.SATURDAY && d.dayOfWeek != DayOfWeek.SUNDAY) left--
+        }
+        return d
+    }
+
+    /** The plan note for a time exit, e.g. "Time exit: sell at the close on Wed 13 Jan 2027 (20 trading days) …". */
+    fun timeExitNote(from: LocalDate, days: Int): String =
+        "Time exit: sell at the close on ${NOTE_DATE.format(timeExitDate(from, days))} ($days trading days) " +
+            "if neither the stop nor the target is hit."
+
+    private val NOTE_DATE = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.UK)
 
     private fun dec(v: Double) = String.format(Locale.US, "%.2f", v)
 }

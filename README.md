@@ -8,9 +8,9 @@ An Android app that enforces trading discipline for **Bursa Malaysia stocks, US 
 
 - **Daily watchlist.** Trade setups for each market, with filter chips for market (All / Bursa / US / Crypto) and attributes (Shariah Only, Dividend Stocks, AGM Announced). Each card shows a Shariah badge, the setup type and timeframe, support and resistance, a catalyst and a risk warning. Stock cards also show the dividend yield, ex-dividend date and AGM date. Pull down to refresh, or tap the refresh icon.
 - **Search.** The box above the filters finds a stock or coin by symbol, name or Bursa code (for example `BTC`, `Tenaga` or `5347`). A search covers every tracked asset, not only today's picks, so you can look up something with no setup today; the market and Shariah/dividend/AGM filters still apply. Exact symbol matches come first, then symbols that start with the text, then names, with the ranking breaking ties.
-- **Ranked picks.** The watchlist is ordered from the most to the least attractive setup, with Bursa, US and crypto mixed together. Each card shows its rank, a **Buy setup** or **Wait** label, the 0–3 setup score, reward:risk and upside. Buy setups come first: these are the cards the checklist's trade signal would call a buy (trigger, uptrend, stop within 3 ATR, R:R of at least 1:1.5). Within each group, cards are ordered by score × 2 + R:R (capped at 4), +1 for a trigger, +0.5 for Shariah-compliant, −0.5 for a projected target, −2 for a breakout (breakouts did worst in the backtest) and −2 for a Bursa buy setup (Bursa buy setups lost money in the backtest while US ones didn't; with this, the top 3 buy setups averaged +0.04R instead of −0.05R, within the noise but in the right direction). A Bursa buy setup still ranks above any card that isn't a buy setup. The ranking measures how clean a setup is, not expected profit. See `domain/trade/PickRanking.kt`.
+- **Ranked picks.** The watchlist is ordered from the most to the least attractive setup, with Bursa, US and crypto mixed together. Each card shows its rank, a **Buy setup** or **Wait** label, the 0–3 setup score, reward:risk and upside. Buy setups come first: these are the cards the checklist's trade signal would call a buy (trigger, uptrend, stop within 3 ATR, R:R of at least 1:1.5, or a volume breakout). Volume breakouts lead the buy setups (see "Volume breakouts" below). Within each group, cards are ordered by score × 2 + R:R (capped at 4), +1 for a trigger, +0.5 for Shariah-compliant, −0.5 for a projected target, −2 for a breakout (breakouts did worst in the backtest) and −2 for a Bursa buy setup (Bursa buy setups lost money in the backtest while US ones didn't; with this, the top 3 buy setups averaged +0.04R instead of −0.05R, within the noise but in the right direction). A Bursa buy setup still ranks above any card that isn't a buy setup, and Bursa volume breakouts are exempt from the penalty. The ranking measures how clean a setup is, not expected profit. See `domain/trade/PickRanking.kt`.
 - **Stale feed warning.** If the daily stock feed stops updating, an amber card at the top of the watchlist says which market is behind and since when, for example "Bursa data is from Fri 11 Dec, 3 trading days behind." A market's close is expected by 19:00 local time (Malaysia for Bursa, New York for the US), after the feed's scheduled builds. Public holidays aren't known, so a single missing session isn't reported; two or more are. Crypto and sample data are not checked. See `domain/trade/FeedFreshness.kt`.
-- **Track record.** Above the cards, one line says how buy setups have done over the past year, for example "Buy setups have averaged −0.02R per trade over the past year (backtest, 995 trades)", with the share that hit target or were stopped and the result per market. It's green when the average is above zero and amber otherwise. It comes from the weekly Ranking check (see below), is cached for offline use, and is before trading costs. If the check ran with a different stop or R:R rule than the app uses, the line says so.
+- **Track record.** Above the cards, one line says how buy setups have done over the past year, for example "Buy setups have averaged −0.02R per trade over the past year (backtest, 995 trades)", with the share that hit target or were stopped, the result per market and the volume breakouts' own result. It's green when the average is above zero and amber otherwise. It comes from the weekly Ranking check (see below), is cached for offline use, and is before trading costs. If the check ran with a different stop, R:R or volume breakout rule than the app uses, the line says so.
 - **Pre-trade checklist gatekeeper.** A summary banner shows the asset's Shariah, dividend and AGM details. A calculator takes capital, risk % (slider), entry, stop-loss and take-profit, and shows the results live:
   - Risk amount = capital × risk % / 100
   - Position size = risk amount / |entry − stop|. Bursa sizes round down to 100-share board lots. US sizes round down to 4 decimal places and crypto sizes to 6.
@@ -118,6 +118,7 @@ From the **closed** candles, `domain/market/SetupAnalyzer.kt` works out:
 
 - **Support / resistance:** the nearest 3-bar swing low below price and the nearest swing high above it. If there isn't one, it uses the recent range. If price is at its range highs, resistance is projected at 3 × ATR above price, and the card says it is projected.
 - **Setup type**, checked in this order:
+  - Volume Breakout: the last close is above the prior 20-day high on at least 1.5× its 20-day average volume, and either ADX (14) is above 25 or yesterday's Bollinger bandwidth was in the lowest fifth of the last 120 days (a squeeze). Needs 140 daily candles, so crypto (120 candles) never shows it; it was only tested on stocks.
   - Breakout Above Resistance: the last close is above the prior 20-day high
   - Pullback in Uptrend: price is above the 50-day average and within 1 ATR of the 20-day average
   - Support Bounce: price is within 1.5 ATR of support after a green day
@@ -235,6 +236,17 @@ The weekly run also backtests the last 250 trading days and writes `history/trac
 
 The current stop (0.5 × ATR) and minimum R:R (1:1.5) were chosen from a 250-day backtest (Dec 2025 – Nov 2026, before costs): buy setups averaged −0.08R with the old 0.25 × ATR stop and 1:2 minimum, and −0.02R with the new rule. Bursa was negative under every rule tried, and the last quarter was a falling market. That is not an edge: treat the ranking as a filter for clean setups, not a profit forecast.
 
+### Volume breakouts
+
+Tested on Bursa's top 200 and the S&P 500, Jan 2022 – Nov 2025 (out of sample: the rule came from a general trading guide, not from fitting this data), one position per stock at a time, before costs:
+
+| Rule | Trades | Avg R | Bursa | US | 2022 | 2023 | 2024 | 2025 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Buy setups before this change | 4,661 | +0.02 | −0.05 | +0.06 | −0.12 | +0.04 | +0.19 | −0.07 |
+| Volume breakout (stop 1 × ATR under the broken level, 3R target, 20 days) | 2,819 | +0.11 ±0.03 | +0.13 | +0.10 | +0.01 | +0.11 | +0.24 | +0.04 |
+
+It was the only rule tried that was positive in every year and in both markets. Its plan is part of the rule: `keySupport` is the broken level, `keyResistance` the 3R target, and the card labels them "Broken level" and "Target (3R)". It has no trend filter and no stop cap: adding the app's uptrend filter gave more per trade but lost in 2022 (−0.11R) and cut trades by a quarter, and a 3 ATR stop cap made it slightly worse. Caveats: the test uses today's universe (survivorship bias), and costs of roughly 0.05–0.1R a trade take much of the edge. The 20-day time exit is in the plan, but the app records outcomes only at the stop or the target: sell on the date in the plan notes yourself.
+
 ```bash
 cd pipeline
 python evaluate_ranking.py --backtest-days 60 --out out/backtest.md
@@ -249,20 +261,20 @@ Opening the checklist from a watchlist card loads market data for that counter o
 - **Stocks:** the last close from the daily stock feed. The phone has no intraday stock quotes, so the screen labels the data "Last close".
 
 **Trade signal.** A rule-based, long-only plan:
-- **Buy setup:** a breakout, pullback or support bounce in an uptrend, with at least 1:1.5 reward to resistance from the current price.
+- **Buy setup:** a breakout, pullback or support bounce in an uptrend, with at least 1:1.5 reward to resistance from the current price; or a volume breakout, with its own plan (stop 1 × ATR under the broken level, target 3R, sell at the close after 20 trading days), no trend filter and no stop cap.
 - **Wait:** no trigger, no uptrend, the stop would be too far, or the reward is too small. The card shows the better entry that would give 1:1.5, and never an entry above the market.
 - **Avoid:** not Shariah-compliant.
 
-The stop sits 0.5 × ATR below support and the target at resistance. Prices are rounded to valid ticks (Bursa tick sizes, cents, or 5 significant figures for crypto). **Apply** copies the plan into the calculator, where every number can still be edited. The signal never approves a trade: the checklist gate does.
+The stop sits 0.5 × ATR below support and the target at resistance. Prices are rounded to valid ticks (Bursa tick sizes, cents, or 5 significant figures for crypto). **Apply** copies the plan into the calculator, where every number can still be edited; for a volume breakout it also adds the time exit date to the plan notes. The signal never approves a trade: the checklist gate does.
 
 **Auto-checks.** These default rules are evaluated from data, and the evidence is shown under each one:
 
 | Rule | Passes when |
 |---|---|
 | Risk per trade ≤ 2% | The risk slider is at or under 2% |
-| Stop at the invalidation level | Stop is below support, by at most 1 ATR |
+| Stop at the invalidation level | Stop is below support, by at most 1 ATR (plus one tick for rounding) |
 | Setup matches a playbook pattern | Today's setup is not "Range: No Clear Trigger" |
-| Higher-timeframe trend aligned | Price and the 20-day average are above the 50-day average |
+| Higher-timeframe trend aligned | Price and the 20-day average are above the 50-day average; always for a volume breakout, whose ADX or squeeze test replaces it |
 | Liquidity adequate / exchange liquidity | Position value is at most 1% of the 20-day average daily turnover |
 | Shariah status / SC SAC list | Status is Shariah-compliant from a list (Unverified asks you to check manually) |
 | Ex-dividend date reviewed | The next ex-date is more than 10 days away (no data asks you to check manually) |

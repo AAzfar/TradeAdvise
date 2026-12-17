@@ -77,6 +77,22 @@ class RankingParity(unittest.TestCase):
         self.assertEqual(1, ranks["PUL"].position)
         self.assertAlmostEqual(ranking.BREAKOUT_PENALTY, ranks["PUL"].points - ranks["BRK"].points)
 
+    def test_volume_breakout_plan_and_rank(self):
+        # Broken level 10, ATR 0.4: stop 9.6, entry 10.2, target 10.2 + 3 × 0.6 = 12.0. Downtrend and a Bursa
+        # stock: neither stops it, and it still ranks above a better-scoring pullback.
+        vb = suggestion("VB", setup=sa.SETUP_VOLUME_BREAKOUT, price=10.2, support=10.0, resistance=12.0, sma20=10.5, sma50=11.0)
+        ranks = ranking.rank([vb, suggestion("PUL", "US_STOCK", volume=2.0)])
+        r = ranks["VB"]
+        self.assertTrue(r.actionable)
+        self.assertAlmostEqual(9.6, r.stop)
+        self.assertAlmostEqual(3.0, r.risk_reward)
+        self.assertEqual((True, 20), (r.volume_breakout, r.hold_days))
+        self.assertEqual((1, 2), (r.position, ranks["PUL"].position))
+        self.assertEqual((False, 10), (ranks["PUL"].volume_breakout, ranks["PUL"].hold_days))
+        # A volume breakout that isn't a buy (non-Shariah here) gets no head start.
+        ranks = ranking.rank([{**vb, "shariahStatus": "NON_SHARIAH"}, suggestion("PUL")])
+        self.assertEqual(1, ranks["PUL"].position)
+
     def test_bursa_buy_setups_rank_below_us_ones_but_above_waits(self):
         ranks = ranking.rank([
             suggestion("MY-BUY"),
@@ -137,6 +153,16 @@ class Outcomes(unittest.TestCase):
         self.assertEqual(outcomes.TIMEOUT, o.result)
         self.assertAlmostEqual(0.2, o.r)
         self.assertEqual(outcomes.PENDING, outcomes.simulate(PICK, *bars(*flat[:3])).result)
+
+    def test_volume_breakouts_hold_for_their_own_horizon(self):
+        flat = [(10, 10.3, 9.8, 10.1)] * outcomes.HORIZON
+        vb = Pick(date(2026, 12, 1), "MY_STOCK", "Y", "Y.KL", 1, True, 2, 10.0, 9.5, 11.5,
+                  horizon=sa.VOLUME_BREAKOUT_HOLD_DAYS, setup=sa.SETUP_VOLUME_BREAKOUT)
+        self.assertEqual(outcomes.PENDING, outcomes.simulate(vb, *bars(*flat)).result)
+        o = outcomes.simulate(vb, *bars(*flat * 2))
+        self.assertEqual((outcomes.TIMEOUT, 20), (o.result, o.bars))
+        tr = outcomes.track_record([(vb, o), (PICK, outcomes.simulate(PICK, *bars(*flat)))])
+        self.assertEqual((2, 1), (tr["buySetups"]["trades"], tr["volumeBreakouts"]["trades"]))
 
     def test_no_risk_is_untestable(self):
         self.assertIsNone(outcomes.simulate(Pick(date(2026, 12, 1), "MY_STOCK", "X", "X", 1, True, 2, 9.0, 9.5, 11.0), *bars()))
@@ -199,7 +225,9 @@ class Outcomes(unittest.TestCase):
             [(p, outcomes.Outcome(outcomes.TARGET, 2.0, 3, date(2026, 12, 4)))], "backtest", 250, datetime(2026, 12, 19, 10, 0))
         self.assertEqual(1, data["schemaVersion"])
         self.assertEqual("2026-12-01", data["from"])
-        self.assertEqual({"stopBufferAtr": 0.5, "minRiskReward": 1.5, "breakoutPenalty": 2.0, "bursaBuySetupPenalty": 2.0}, data["rule"])
+        self.assertEqual({"stopBufferAtr": 0.5, "minRiskReward": 1.5, "breakoutPenalty": 2.0, "bursaBuySetupPenalty": 2.0,
+                          "volumeBreakout": {"stopAtr": 1.0, "targetR": 3.0, "holdDays": 20}}, data["rule"])
+        self.assertIsNone(data["volumeBreakouts"])
         self.assertFalse(data["includesCosts"])
         self.assertEqual(1, data["buySetups"]["trades"])
 
@@ -223,6 +251,7 @@ class History(unittest.TestCase):
             self.assertEqual(["MY-2", "MY-1"], [r["symbol"] for r in rows])  # sorted by rank
             self.assertEqual(["1", "0"], [r["actionable"] for r in rows])
             self.assertEqual("9.6", rows[0]["stop"])
+            self.assertEqual("10", rows[0]["horizon"])
             # The next run republishes the same dates: nothing new.
             self.assertEqual([], record_history.record(doc, out))
 

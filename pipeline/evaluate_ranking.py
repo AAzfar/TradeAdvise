@@ -30,6 +30,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from stockfeed import feed, outcomes, ranking, shariah
+from stockfeed import setup_analyzer as sa
 from stockfeed.outcomes import Pick
 
 HERE = Path(__file__).resolve().parent
@@ -38,6 +39,8 @@ log = logging.getLogger("evaluate_ranking")
 NOTES = [
     f"Each pick is bought at its pick-date close, with the app's stop (support − {ranking.STOP_BUFFER_ATR:g} × ATR) and target "
     f"(resistance). Exits: the first level hit within {outcomes.HORIZON} trading days, otherwise that day's close.",
+    f"Volume breakouts use their own plan: stop {sa.VOLUME_BREAKOUT_STOP_ATR:g} × ATR under the broken level, target "
+    f"{sa.VOLUME_BREAKOUT_TARGET_R:g}R, exit after {sa.VOLUME_BREAKOUT_HOLD_DAYS} trading days.",
     "A day that touches both levels counts as stopped out; a gap through a level exits at the open.",
     "R = result ÷ planned risk. Avg R above 0 means the group made money on average.",
     "Ranks are across Bursa and US stocks together; crypto is ranked on the phone and not included.",
@@ -61,6 +64,9 @@ def load_history(history_dir: Path) -> list[Pick]:
                     entry=float(row["entry"]),
                     stop=float(row["stop"]),
                     target=float(row["target"]),
+                    # Older files have no horizon column: their picks used the 10-day window.
+                    horizon=int(row.get("horizon") or outcomes.HORIZON),
+                    setup=row.get("setup") or "",
                 ))
     return picks
 
@@ -98,10 +104,11 @@ def backtest_picks(days: int) -> tuple[list[Pick], dict[str, feed.PriceHistory]]
     us_universe = fetch.us_universe()
     histories = fetch.download_histories([i.ticker for i in my_universe + us_universe], period="2y")
 
-    # Trading days: the last `days` dates on which either market traded, ending HORIZON days ago at the
-    # latest so most picks can finish (later ones would only be pending).
+    # Trading days: the last `days` dates on which either market traded, ending MAX_HORIZON days ago at
+    # the latest so most picks can finish (later ones would only be pending).
+    wait = outcomes.MAX_HORIZON
     all_dates = sorted({d for h in histories.values() for d in h.dates})
-    test_days = all_dates[-(days + outcomes.HORIZON): -outcomes.HORIZON] if len(all_dates) > days + outcomes.HORIZON else []
+    test_days = all_dates[-(days + wait): -wait] if len(all_dates) > days + wait else []
 
     picks: list[Pick] = []
     latest: dict[str, list[dict]] = {}  # market -> its most recent day's suggestions
@@ -131,7 +138,7 @@ def backtest_picks(days: int) -> tuple[list[Pick], dict[str, feed.PriceHistory]]
                 continue
             r = ranks[s["id"]]
             picks.append(Pick(day, s["assetClass"], s["symbol"], s["ticker"], r.position, r.actionable, r.score,
-                              s["referencePrice"], r.stop, r.target))
+                              s["referencePrice"], r.stop, r.target, r.hold_days, s["setupType"]))
     log.info("backtest: %d days, %d picks", len(test_days), len(picks))
     return picks, histories
 
@@ -151,6 +158,11 @@ def track_record_json(results: list, source: str, trading_days: int, generated: 
             "minRiskReward": ranking.MIN_RISK_REWARD,
             "breakoutPenalty": ranking.BREAKOUT_PENALTY,
             "bursaBuySetupPenalty": ranking.BURSA_BUY_SETUP_PENALTY,
+            "volumeBreakout": {
+                "stopAtr": sa.VOLUME_BREAKOUT_STOP_ATR,
+                "targetR": sa.VOLUME_BREAKOUT_TARGET_R,
+                "holdDays": sa.VOLUME_BREAKOUT_HOLD_DAYS,
+            },
         },
         "from": tr["from"].isoformat() if tr["from"] else None,
         "to": tr["to"].isoformat() if tr["to"] else None,
@@ -158,6 +170,7 @@ def track_record_json(results: list, source: str, trading_days: int, generated: 
         "horizonDays": outcomes.HORIZON,
         "buySetups": tr["buySetups"],
         "byMarket": tr["byMarket"],
+        "volumeBreakouts": tr["volumeBreakouts"],
         "includesCosts": False,
     }
 

@@ -94,7 +94,9 @@ object AutoChecklist {
             )
         }
         val atrs = (support - stop) / atr
-        return if (atrs <= MAX_STOP_BELOW_SUPPORT_ATR + 1e-9) {
+        // A stop rounded down to the tick may sit up to one tick further than the ATR limit.
+        val tick = PriceTicks.tick(stop, m.assetClass).toDouble()
+        return if (support - stop <= MAX_STOP_BELOW_SUPPORT_ATR * atr + tick + 1e-9) {
             AutoResult(AutoStatus.PASS, "Stop ${num(stop)} is ${dec(atrs, 2)} ATR below support ${num(support)}.")
         } else {
             AutoResult(
@@ -122,6 +124,10 @@ object AutoChecklist {
             return AutoResult(AutoStatus.REVIEW, "Not enough history for the 50-day average.")
         }
         val text = "Price ${num(price)} vs 50-day average ${num(sma50)}; 20-day ${num(sma20)}."
+        if (m.setupType == SetupAnalyzer.SETUP_VOLUME_BREAKOUT) {
+            // The volume breakout rule was tested without a trend filter: ADX above 25 or a squeeze replaces it.
+            return AutoResult(AutoStatus.PASS, "Volume breakout: trend strength (ADX) or a squeeze stands in for the moving averages. $text")
+        }
         return if (price > sma50 && sma20 > sma50) {
             AutoResult(AutoStatus.PASS, "Uptrend. $text")
         } else {

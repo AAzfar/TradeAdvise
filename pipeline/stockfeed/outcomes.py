@@ -1,12 +1,13 @@
 """Did the ranked picks work? Simulates each pick forward and summarises the results by rank.
 
 Each pick is bought at its reference price (the close of its pick date), with the app's stop
-(support − ranking.STOP_BUFFER_ATR × ATR) and a target at resistance. Daily bars after the pick
+(support − ranking.STOP_BUFFER_ATR × ATR) and a target at resistance; a volume breakout uses its own
+plan (stop 1 × ATR under the broken level, 3R target, 20 trading days). Daily bars after the pick
 date decide it, using the same rules as the app's OutcomeTracker:
 - a bar that opens beyond a level exits at the open (gaps);
 - a bar that touches both levels counts as stopped out (daily bars can't tell which came first);
-- no level within HORIZON bars: exit at that bar's close ("timeout");
-- fewer than HORIZON bars so far and no level hit: "pending", left out of the results.
+- no level within the pick's horizon (HORIZON bars unless set): exit at that bar's close ("timeout");
+- fewer bars than that so far and no level hit: "pending", left out of the results.
 Results are in R: (exit − entry) / (entry − stop).
 """
 from __future__ import annotations
@@ -19,6 +20,7 @@ from typing import Iterable, Optional, Sequence
 from . import setup_analyzer as sa
 
 HORIZON = 10  # trading days
+MAX_HORIZON = max(HORIZON, sa.VOLUME_BREAKOUT_HOLD_DAYS)
 
 TARGET, STOP, TIMEOUT, PENDING = "target", "stop", "timeout", "pending"
 
@@ -35,6 +37,8 @@ class Pick:
     entry: float
     stop: float
     target: float
+    horizon: int = HORIZON
+    setup: str = ""
 
 
 @dataclass(frozen=True)
@@ -45,8 +49,9 @@ class Outcome:
     exit_date: Optional[date] = None  # None while pending
 
 
-def simulate(pick: Pick, dates: Sequence[date], candles: Sequence[sa.Candle], horizon: int = HORIZON) -> Optional[Outcome]:
-    """None when the pick can't be tested (no risk: entry at or under the stop)."""
+def simulate(pick: Pick, dates: Sequence[date], candles: Sequence[sa.Candle], horizon: Optional[int] = None) -> Optional[Outcome]:
+    """None when the pick can't be tested (no risk: entry at or under the stop). `horizon` defaults to the pick's."""
+    horizon = horizon or pick.horizon
     risk = pick.entry - pick.stop
     if risk <= 0.0:
         return None
@@ -107,6 +112,7 @@ def summarise(results: list[tuple[Pick, Outcome]]) -> list[GroupStats]:
         label = f"Rank {lo}+" if hi >= 10_000 else f"Rank {lo}-{hi}"
         groups.append((label, [o for p, o in results if lo <= p.rank <= hi]))
     groups.append(("Rank 1-10, buy setups only", [o for p, o in results if p.rank <= 10 and p.actionable]))
+    groups.append(("Volume breakouts", [o for p, o in results if p.actionable and p.setup == sa.SETUP_VOLUME_BREAKOUT]))
     for market, name in [("MY_STOCK", "Bursa"), ("US_STOCK", "US")]:
         groups.append((name, [o for p, o in results if p.market == market]))
         groups.append((f"{name} buy setups", [o for p, o in results if p.market == market and p.actionable]))
@@ -149,6 +155,7 @@ def track_record(results: list[tuple[Pick, Outcome]]) -> dict:
     return {
         "buySetups": stats(buys),
         "byMarket": {m: s for m in ("MY_STOCK", "US_STOCK") if (s := stats([po for po in buys if po[0].market == m]))},
+        "volumeBreakouts": stats([po for po in buys if po[0].setup == sa.SETUP_VOLUME_BREAKOUT]),
         "from": min((p.as_of for p, _ in buys), default=None),
         "to": max((p.as_of for p, _ in buys), default=None),
     }
@@ -185,6 +192,7 @@ def render_markdown(title: str, rows: list[GroupStats], notes: list[str], pendin
                 f"| {g.label} | {g.n} | {g.target_pct:.0f}% | {g.stop_pct:.0f}% | {g.timeout_pct:.0f}% | {g.avg_r:+.2f} | {g.total_r:+.1f} |"
             )
         lines.append("")
-    lines.append(f"{pending} picks are still within their {HORIZON}-day window and are not counted yet.")
+    lines.append(f"{pending} picks are still within their holding window ({HORIZON} trading days, "
+                 f"{sa.VOLUME_BREAKOUT_HOLD_DAYS} for volume breakouts) and are not counted yet.")
     lines += ["", *[f"- {n}" for n in notes]]
     return "\n".join(lines) + "\n"

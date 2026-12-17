@@ -110,6 +110,22 @@ class PickRankerTest {
         assertEquals(PickRanker.BREAKOUT_PENALTY, ranks.getValue("PUL").points - ranks.getValue("BRK").points, 1e-9)
     }
 
+    @Test fun volumeBreakoutsUseTheirOwnPlanAndRankFirst() {
+        // Same case as the pipeline's test_volume_breakout_plan_and_rank. Broken level 10, ATR 0.4: stop 9.6,
+        // entry 10.2, target 12.0 (3R). A downtrend and a Bursa stock don't stop it ranking above a better-scoring pullback.
+        val vb = suggestion("VB", setupType = SetupAnalyzer.SETUP_VOLUME_BREAKOUT, price = 10.2, support = 10.0, resistance = 12.0, sma20 = 10.5, sma50 = 11.0)
+        val ranks = PickRanker.rank(listOf(vb, suggestion("PUL", AssetClass.US_STOCK, volumeRatio = 2.0)))
+        val r = ranks.getValue("VB")
+        assertTrue(r.actionable)
+        assertTrue(r.volumeBreakout)
+        assertEquals(3.0, r.riskReward!!, 1e-9)
+        assertEquals(1, r.position)
+        assertEquals(2, ranks.getValue("PUL").position)
+        // Not a buy (non-Shariah): no head start.
+        val notBuy = PickRanker.rank(listOf(vb.copy(shariahStatus = ShariahStatus.NON_SHARIAH), suggestion("PUL")))
+        assertEquals(1, notBuy.getValue("PUL").position)
+    }
+
     @Test fun bursaBuySetupsRankBelowUsOnesButAboveWaits() {
         val ranks = PickRanker.rank(
             listOf(

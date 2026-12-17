@@ -14,6 +14,7 @@ from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Optional
 
 from . import setup_analyzer as sa
+from .outcomes import HORIZON
 
 # 0.5 × ATR stop and a 1:1.5 minimum: chosen from the 250-day backtest (see README, "Does the ranking work?").
 STOP_BUFFER_ATR = 0.5
@@ -23,7 +24,7 @@ NEAR_SUPPORT_ATR = 1.5
 VOLUME_SURGE_RATIO = 1.5
 RR_CAP = 4.0
 BREAKOUT_PENALTY = 2.0  # breakouts did worst in the backtest, so they rank lower
-BURSA_BUY_SETUP_PENALTY = 2.0  # Bursa buy setups lost money in the backtest; US ones didn't
+BURSA_BUY_SETUP_PENALTY = 2.0  # Bursa buy setups lost money in the backtest; US ones didn't (volume breakouts exempt)
 
 
 @dataclass(frozen=True)
@@ -35,8 +36,10 @@ class Rank:
     actionable: bool
     target_projected: bool
     points: float
-    stop: float  # support − STOP_BUFFER_ATR × ATR, unrounded: the level outcomes are tested against
-    target: float  # resistance
+    stop: float  # support − stop_buffer_atr × ATR, unrounded: the level outcomes are tested against
+    target: float  # resistance (for a volume breakout, the 3R target)
+    volume_breakout: bool = False
+    hold_days: int = 10  # trading days before the simulated trade exits at the close
 
 
 def tick(price: float, asset_class: str) -> Decimal:
@@ -69,6 +72,19 @@ def round_nearest(price: float, asset_class: str) -> float:
     return _round(price, asset_class, ROUND_HALF_UP)
 
 
+def is_volume_breakout(s: dict) -> bool:
+    return s.get("setupType") == sa.SETUP_VOLUME_BREAKOUT
+
+
+def stop_buffer_atr(s: dict) -> float:
+    """ATRs between the stop and key support: 1 under a volume breakout's broken level, else STOP_BUFFER_ATR."""
+    return sa.VOLUME_BREAKOUT_STOP_ATR if is_volume_breakout(s) else STOP_BUFFER_ATR
+
+
+def hold_days(s: dict) -> int:
+    return sa.VOLUME_BREAKOUT_HOLD_DAYS if is_volume_breakout(s) else HORIZON
+
+
 def is_buy_setup(s: dict) -> bool:
     """True when the app's trade signal would say "Buy setup" for this suggestion."""
     if s.get("shariahStatus") == "NON_SHARIAH":
@@ -77,7 +93,7 @@ def is_buy_setup(s: dict) -> bool:
     if price is None or support is None or resistance is None or not atr or atr <= 0.0:
         return False
     ac = s["assetClass"]
-    stop = round_down(support - STOP_BUFFER_ATR * atr, ac)
+    stop = round_down(support - stop_buffer_atr(s) * atr, ac)
     if stop <= 0.0:
         return False
     entry = round_nearest(price, ac)
@@ -85,6 +101,9 @@ def is_buy_setup(s: dict) -> bool:
     risk = entry - stop
     if risk <= 0.0 or s.get("setupType") == sa.SETUP_RANGE:
         return False
+    if is_volume_breakout(s):
+        # The tested rule: no trend filter or stop cap (ADX or a squeeze stands in), a fixed 3R target.
+        return (target - entry) / risk + 1e-9 >= MIN_RISK_REWARD
     sma20, sma50 = s.get("sma20"), s.get("sma50")
     if sma20 is not None and sma50 is not None and not (price > sma50 and sma20 > sma50):
         return False
@@ -106,7 +125,7 @@ def rank(suggestions: list[dict]) -> dict[str, Rank]:
     rated = []
     for s in suggestions:
         entry = s["referencePrice"]
-        stop = s["keySupport"] - STOP_BUFFER_ATR * (s.get("atr") or 0.0)
+        stop = s["keySupport"] - stop_buffer_atr(s) * (s.get("atr") or 0.0)
         risk = entry - stop
         rr = (s["keyResistance"] - entry) / risk if risk > 0.0 else None
         upside = (s["keyResistance"] - entry) / entry * 100.0 if entry > 0.0 else 0.0
@@ -122,12 +141,15 @@ def rank(suggestions: list[dict]) -> dict[str, Rank]:
             - (BREAKOUT_PENALTY if s.get("setupType") == sa.SETUP_BREAKOUT else 0.0)
         )
         buy = is_buy_setup(s)
-        if buy and s.get("assetClass") == "MY_STOCK":
+        vb = buy and is_volume_breakout(s)
+        # Volume breakouts made money in both markets out of sample, so the Bursa penalty skips them.
+        if buy and not vb and s.get("assetClass") == "MY_STOCK":
             points -= BURSA_BUY_SETUP_PENALTY
-        rated.append((s, sc, rr, upside, buy, projected, points, stop))
+        rated.append((s, sc, rr, upside, buy, projected, points, stop, vb))
 
-    rated.sort(key=lambda r: (not r[4], -r[6], -r[3], r[0]["symbol"]))
+    # Buy setups first, volume breakouts first among them, then by points.
+    rated.sort(key=lambda r: (not r[4], not r[8], -r[6], -r[3], r[0]["symbol"]))
     return {
-        s["id"]: Rank(i + 1, sc, rr, upside, actionable, projected, points, stop, s["keyResistance"])
-        for i, (s, sc, rr, upside, actionable, projected, points, stop) in enumerate(rated)
+        s["id"]: Rank(i + 1, sc, rr, upside, actionable, projected, points, stop, s["keyResistance"], vb, hold_days(s))
+        for i, (s, sc, rr, upside, actionable, projected, points, stop, vb) in enumerate(rated)
     }

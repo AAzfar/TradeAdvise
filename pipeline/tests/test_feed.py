@@ -60,6 +60,53 @@ class SetupAnalyzerParity(unittest.TestCase):
             sa.analyze(candles([100.0] * 10), 100.0)
 
 
+def breakout(closes, surge=True):
+    """`closes`, then a close 3 above the last 20 days' high (4 above their closes), on 3× volume if `surge`."""
+    closes = closes + [max(closes[-20:]) + 4.0]
+    n = len(closes)
+    return sa.analyze(candles(closes, volume=lambda i: 300.0 if surge and i == n - 1 else 100.0), closes[-1])
+
+
+def choppy(n):
+    return [100.0 + 3 * math.sin(i * 1.7) + 2 * math.sin(i * 0.9) for i in range(n)]
+
+
+class VolumeBreakout(unittest.TestCase):
+    """Same cases as VolumeBreakoutTest in the app's SetupAnalyzerTest.kt."""
+
+    def test_adx_matches_the_app(self):
+        closes = [100.0 + 10 * math.sin(i / 5.0) for i in range(80)]
+        self.assertAlmostEqual(30.780755622716487, sa.adx(candles(closes)), places=9)
+        self.assertIsNone(sa.adx(candles(closes[:27])))
+
+    def test_squeeze_breakout_with_a_weak_trend(self):
+        a = breakout(choppy(120) + [100.0 + 0.3 * math.sin(i * 1.7) for i in range(120, 149)])
+        self.assertEqual(sa.SETUP_VOLUME_BREAKOUT, a.setup_type)
+        self.assertTrue(a.bollinger_squeeze)
+        self.assertLess(a.adx, sa.ADX_TRENDING)
+        self.assertIn("Bollinger squeeze", a.catalyst_note)
+
+    def test_trending_breakout_without_a_squeeze(self):
+        a = breakout([100.0 + i for i in range(130)] + [229.0 + 3 * (i - 129) for i in range(130, 149)])
+        self.assertEqual(sa.SETUP_VOLUME_BREAKOUT, a.setup_type)
+        self.assertFalse(a.bollinger_squeeze)
+        self.assertGreater(a.adx, sa.ADX_TRENDING)
+        # Support is the broken level (the 20-day high); the target is 3R from a stop 1 ATR under it.
+        self.assertAlmostEqual(287.0, a.key_support)
+        self.assertAlmostEqual(290.0 + 3 * (290.0 - (287.0 - a.atr)), a.key_resistance)
+        self.assertFalse(a.resistance_projected)
+        self.assertIn("sell at the close after 20 trading days", a.risk_warning)
+
+    def test_plain_breakout_without_trend_squeeze_or_volume(self):
+        wide = choppy(130) + [100.0 + 6 * math.sin(i * 1.7) for i in range(130, 149)]
+        a = breakout(wide)
+        self.assertEqual(sa.SETUP_BREAKOUT, a.setup_type)  # choppy and widening: neither trend nor squeeze
+        self.assertFalse(a.bollinger_squeeze)
+        trend = [100.0 + i for i in range(149)]
+        self.assertEqual(sa.SETUP_BREAKOUT, breakout(trend, surge=False).setup_type)  # no volume
+        self.assertEqual(sa.SETUP_BREAKOUT, breakout(trend[-100:]).setup_type)  # under 140 days of history
+
+
 class ShariahScreens(unittest.TestCase):
     def test_us_excludes_banks_insurers_alcohol(self):
         self.assertEqual(shariah.NON_SHARIAH, shariah.classify_us("Financials", "Diversified Banks")[0])

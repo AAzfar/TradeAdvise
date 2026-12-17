@@ -118,6 +118,34 @@ class AutoChecklistTest {
         assertEquals(4.05, s.entry!!, 1e-9)
     }
 
+    @Test fun volumeBreakoutSignalUsesItsTestedPlan() {
+        // Broken level 4.00, ATR 0.08: stop 3.92, entry 4.10, target 4.10 + 3 × 0.18 = 4.64. In a downtrend.
+        val m = market(setup = SetupAnalyzer.SETUP_VOLUME_BREAKOUT, sma20 = 3.80).copy(keyResistance = 4.64)
+        val s = TradeSignalEngine.suggest(m)!!
+        assertEquals(SignalAction.BUY_SETUP, s.action)
+        assertEquals(3.92, s.stopLoss!!, 1e-9)
+        assertEquals(4.64, s.takeProfit!!, 1e-9)
+        assertEquals(3.0, s.riskReward!!, 1e-9)
+        assertEquals(20, s.holdDays)
+        assertTrue(s.reasons.any { it.startsWith("Time exit") })
+        assertNull(TradeSignalEngine.suggest(market())!!.holdDays)
+        // The checklist agrees: no trend filter for it, and its 1 ATR stop passes (with a tick for rounding).
+        assertEquals(AutoStatus.PASS, check(AutoCheck.TREND_ALIGNED, m))
+        assertEquals(AutoStatus.PASS, check(AutoCheck.STOP_AT_INVALIDATION, m, stop = 3.92))
+        assertEquals(AutoStatus.PASS, check(AutoCheck.STOP_AT_INVALIDATION, m, stop = 3.91))
+        assertEquals(AutoStatus.FAIL, check(AutoCheck.STOP_AT_INVALIDATION, m, stop = 3.90))
+    }
+
+    @Test fun timeExitCountsWeekdays() {
+        val wed = LocalDate.of(2026, 12, 16)
+        assertEquals(LocalDate.of(2027, 1, 13), TradeSignalEngine.timeExitDate(wed, 20))
+        assertEquals(LocalDate.of(2026, 12, 21), TradeSignalEngine.timeExitDate(LocalDate.of(2026, 12, 18), 1)) // Fri → Mon
+        assertEquals(
+            "Time exit: sell at the close on Wed 13 Jan 2027 (20 trading days) if neither the stop nor the target is hit.",
+            TradeSignalEngine.timeExitNote(wed, 20),
+        )
+    }
+
     @Test fun noSignalWithoutData() {
         assertNull(TradeSignalEngine.suggest(market().copy(atr = null)))
     }

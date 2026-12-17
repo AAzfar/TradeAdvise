@@ -74,4 +74,49 @@ class SetupAnalyzerTest {
     fun rejectsTooFewCandles() {
         SetupAnalyzer.analyze(candles(List(10) { 100.0 }), 100.0)
     }
+
+    // Volume breakout: same cases as VolumeBreakout in pipeline/tests/test_feed.py.
+
+    /** [closes], then a close 4 above the last 20 closes' high, on 3× volume if [surge]. */
+    private fun breakout(closes: List<Double>, surge: Boolean = true): com.tradeadvise.app.domain.market.SetupAnalysis {
+        val all = closes + (closes.takeLast(20).max() + 4.0)
+        return SetupAnalyzer.analyze(candles(all, volume = { if (surge && it == all.size - 1) 300.0 else 100.0 }), all.last())
+    }
+
+    private fun choppy(n: Int) = List(n) { 100.0 + 3 * kotlin.math.sin(it * 1.7) + 2 * kotlin.math.sin(it * 0.9) }
+
+    @Test fun adxMatchesThePipeline() {
+        val closes = List(80) { 100.0 + 10 * kotlin.math.sin(it / 5.0) }
+        assertEquals(30.780755622716487, SetupAnalyzer.adx(candles(closes))!!, 1e-9)
+        assertEquals(null, SetupAnalyzer.adx(candles(closes.take(27))))
+    }
+
+    @Test fun squeezeBreakoutWithAWeakTrend() {
+        val a = breakout(choppy(120) + (120 until 149).map { 100.0 + 0.3 * kotlin.math.sin(it * 1.7) })
+        assertEquals(SetupAnalyzer.SETUP_VOLUME_BREAKOUT, a.setupType)
+        assertEquals(true, a.bollingerSqueeze)
+        assertTrue(a.adx!! < SetupAnalyzer.ADX_TRENDING)
+        assertTrue(a.catalystNote.contains("Bollinger squeeze"))
+    }
+
+    @Test fun trendingBreakoutWithoutASqueeze() {
+        val a = breakout(List(130) { 100.0 + it } + (130 until 149).map { 229.0 + 3 * (it - 129) })
+        assertEquals(SetupAnalyzer.SETUP_VOLUME_BREAKOUT, a.setupType)
+        assertEquals(false, a.bollingerSqueeze)
+        assertTrue(a.adx!! > SetupAnalyzer.ADX_TRENDING)
+        // Support is the broken level (the 20-day high); the target is 3R from a stop 1 ATR under it.
+        assertEquals(287.0, a.keySupport, 1e-9)
+        assertEquals(290.0 + 3 * (290.0 - (287.0 - a.atr)), a.keyResistance, 1e-9)
+        assertEquals(false, a.resistanceProjected)
+        assertTrue(a.riskWarning.contains("sell at the close after 20 trading days"))
+    }
+
+    @Test fun plainBreakoutWithoutTrendSqueezeOrVolume() {
+        val wide = breakout(choppy(130) + (130 until 149).map { 100.0 + 6 * kotlin.math.sin(it * 1.7) })
+        assertEquals(SetupAnalyzer.SETUP_BREAKOUT, wide.setupType) // choppy and widening: neither trend nor squeeze
+        assertEquals(false, wide.bollingerSqueeze)
+        val trend = List(149) { 100.0 + it }
+        assertEquals(SetupAnalyzer.SETUP_BREAKOUT, breakout(trend, surge = false).setupType) // no volume
+        assertEquals(SetupAnalyzer.SETUP_BREAKOUT, breakout(trend.takeLast(100)).setupType) // under 140 days of history
+    }
 }

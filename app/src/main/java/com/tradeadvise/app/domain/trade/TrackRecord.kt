@@ -1,5 +1,6 @@
 package com.tradeadvise.app.domain.trade
 
+import com.tradeadvise.app.domain.market.SetupAnalyzer
 import com.tradeadvise.app.domain.model.AssetClass
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -31,14 +32,27 @@ data class TrackRecord(
     /** The rule the trades were tested with; compared with the app's own constants. */
     val stopBufferAtr: Double,
     val minRiskReward: Double,
+    /** The volume breakout trades among [buySetups]; null if none finished. */
+    val volumeBreakouts: TrackRecordStats? = null,
+    /** The volume breakout plan tested: stop ATRs, target R, hold days; null before volume breakouts existed. */
+    val volumeBreakoutRule: Triple<Double, Double, Int>? = null,
     val includesCosts: Boolean,
 ) {
     val isPositive: Boolean get() = buySetups.avgR > 0.0
 
-    /** False when the check ran with a different stop or R:R rule than this version of the app uses. */
+    /** False when the check ran with a different stop, R:R or volume breakout rule than this version of the app uses. */
     val matchesAppRule: Boolean
         get() = abs(stopBufferAtr - TradeSignalEngine.STOP_BUFFER_ATR) < 1e-9 &&
-            abs(minRiskReward - PositionSizingCalculator.MIN_RISK_REWARD) < 1e-9
+            abs(minRiskReward - PositionSizingCalculator.MIN_RISK_REWARD) < 1e-9 &&
+            volumeBreakoutRule == APP_VOLUME_BREAKOUT_RULE
+
+    companion object {
+        val APP_VOLUME_BREAKOUT_RULE = Triple(
+            SetupAnalyzer.VOLUME_BREAKOUT_STOP_ATR,
+            SetupAnalyzer.VOLUME_BREAKOUT_TARGET_R,
+            SetupAnalyzer.VOLUME_BREAKOUT_HOLD_DAYS,
+        )
+    }
 }
 
 /** The watchlist's track-record lines. */
@@ -52,7 +66,7 @@ object TrackRecordText {
         return "Buy setups have averaged ${r(tr.buySetups.avgR)} per trade over $period (${tr.source}, $trades)."
     }
 
-    /** e.g. "Dec 2025 – Nov 2026 · 25% hit target, 64% stopped · Bursa −0.04R, US 0.00R · Before trading costs; not a forecast." */
+    /** e.g. "Dec 2025 – Nov 2026 · 25% hit target, 64% stopped · Bursa −0.04R, US 0.00R · Volume breakouts +0.11R (120) · Before trading costs; not a forecast." */
     fun detail(tr: TrackRecord): String {
         val parts = mutableListOf<String>()
         if (tr.from != null && tr.to != null) parts += "${MONTH.format(tr.from)} – ${MONTH.format(tr.to)}"
@@ -60,7 +74,8 @@ object TrackRecordText {
         val markets = listOf(AssetClass.MY_STOCK to "Bursa", AssetClass.US_STOCK to "US")
             .mapNotNull { (m, name) -> tr.byMarket[m]?.let { "$name ${r(it.avgR)}" } }
         if (markets.isNotEmpty()) parts += markets.joinToString(", ")
-        if (!tr.matchesAppRule) parts += "Tested with an older stop or R:R rule"
+        tr.volumeBreakouts?.let { parts += "Volume breakouts ${r(it.avgR)} (${it.trades})" }
+        if (!tr.matchesAppRule) parts += "Tested with an older rule"
         parts += (if (tr.includesCosts) "After trading costs" else "Before trading costs") + "; not a forecast."
         return parts.joinToString(" · ")
     }

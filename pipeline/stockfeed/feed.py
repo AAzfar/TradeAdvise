@@ -157,6 +157,8 @@ def _suggestion(asset_class: str, inst: Instrument, history: PriceHistory, statu
         "sma50": _r(analysis.sma50) if analysis.sma50 is not None else None,
         "avgDailyValue": round(analysis.avg_daily_value, 2),
         "volumeRatio": round(analysis.volume_ratio, 3) if analysis.volume_ratio is not None else None,
+        "adx": round(analysis.adx, 1) if analysis.adx is not None else None,
+        "bollingerSqueeze": analysis.bollinger_squeeze,
         "score": analysis.score,
         "code": code,
         # Yahoo ticker, used by the ranking history to look the stock up again.

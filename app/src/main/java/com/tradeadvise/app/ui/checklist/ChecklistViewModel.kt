@@ -252,11 +252,18 @@ class ChecklistViewModel @Inject constructor(
     /** Copies the suggested plan into the calculator. The user can still edit every number. */
     fun applySignal() {
         val signal = uiState.value.signal ?: return
+        // A volume breakout's time exit goes into the notes, with its date, so it's saved with the plan.
+        val timeExit = signal.holdDays?.let { TradeSignalEngine.timeExitNote(LocalDate.now(clock), it) }
         form.update { f ->
             f.copy(
                 entry = signal.entry?.let(Formatters::plain) ?: f.entry,
                 stopLoss = signal.stopLoss?.let(Formatters::plain) ?: f.stopLoss,
                 takeProfit = signal.takeProfit?.let(Formatters::plain) ?: f.takeProfit,
+                notes = when {
+                    timeExit == null || f.notes.contains("Time exit:") -> f.notes
+                    f.notes.isBlank() -> timeExit
+                    else -> f.notes.trimEnd() + "\n" + timeExit
+                },
             )
         }
     }

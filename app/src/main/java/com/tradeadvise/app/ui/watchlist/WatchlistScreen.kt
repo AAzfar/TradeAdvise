@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tradeadvise.app.domain.market.SetupAnalyzer
 import com.tradeadvise.app.domain.model.DailySuggestion
 import com.tradeadvise.app.domain.trade.FeedFreshness
 import com.tradeadvise.app.domain.trade.PickRank
@@ -466,9 +467,11 @@ fun SuggestionCard(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
             )
+            // A volume breakout's levels are its broken level and its 3R target, not chart support/resistance.
+            val volumeBreakout = suggestion.setupType == SetupAnalyzer.SETUP_VOLUME_BREAKOUT
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                LevelCell("Support", Formatters.price(suggestion.keySupport, ac), ProfitGreen, Modifier.weight(1f))
-                LevelCell("Resistance", Formatters.price(suggestion.keyResistance, ac), LossRed, Modifier.weight(1f))
+                LevelCell(if (volumeBreakout) "Broken level" else "Support", Formatters.price(suggestion.keySupport, ac), ProfitGreen, Modifier.weight(1f))
+                LevelCell(if (volumeBreakout) "Target (3R)" else "Resistance", Formatters.price(suggestion.keyResistance, ac), LossRed, Modifier.weight(1f))
             }
             if (rank != null) RankRow(rank, totalRanked)
             Text(suggestion.catalystNote, style = MaterialTheme.typography.bodyMedium)

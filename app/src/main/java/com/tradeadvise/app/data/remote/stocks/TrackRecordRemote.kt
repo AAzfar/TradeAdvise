@@ -21,6 +21,7 @@ data class TrackRecordDto(
     val horizonDays: Int = 0,
     val buySetups: TrackRecordStatsDto? = null,
     val byMarket: Map<String, TrackRecordStatsDto> = emptyMap(),
+    val volumeBreakouts: TrackRecordStatsDto? = null,
     val includesCosts: Boolean = false,
 )
 
@@ -29,6 +30,15 @@ data class TrackRecordRuleDto(
     val stopBufferAtr: Double = 0.0,
     val minRiskReward: Double = 0.0,
     val breakoutPenalty: Double = 0.0,
+    /** Absent in files written before volume breakouts existed. */
+    val volumeBreakout: VolumeBreakoutRuleDto? = null,
+)
+
+@Serializable
+data class VolumeBreakoutRuleDto(
+    val stopAtr: Double = 0.0,
+    val targetR: Double = 0.0,
+    val holdDays: Int = 0,
 )
 
 @Serializable
@@ -64,6 +74,8 @@ object TrackRecordParser {
             }.toMap(),
             stopBufferAtr = dto.rule.stopBufferAtr,
             minRiskReward = dto.rule.minRiskReward,
+            volumeBreakouts = dto.volumeBreakouts?.takeIf { it.trades > 0 }?.toDomain(),
+            volumeBreakoutRule = dto.rule.volumeBreakout?.let { Triple(it.stopAtr, it.targetR, it.holdDays) },
             includesCosts = dto.includesCosts,
         )
     }

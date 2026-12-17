@@ -19,7 +19,7 @@ from stockfeed import ranking
 
 FIELDS = [
     "as_of", "market", "rank", "symbol", "ticker", "actionable", "score", "points",
-    "risk_reward", "upside_pct", "entry", "stop", "target", "setup", "shariah",
+    "risk_reward", "upside_pct", "entry", "stop", "target", "setup", "shariah", "horizon",
 ]
 
 log = logging.getLogger("record_history")
@@ -61,6 +61,7 @@ def record(document: dict, out_dir: Path) -> list[Path]:
                     "target": r.target,
                     "setup": s["setupType"],
                     "shariah": s["shariahStatus"],
+                    "horizon": r.hold_days,
                 })
         log.info("wrote %s (%d picks)", path, len(rows))
         written.append(path)
