@@ -55,6 +55,9 @@ data class DailySuggestion(
     val barOpen: Double? = null,
     val barHigh: Double? = null,
     val barLow: Double? = null,
+    val valuationTag: ValuationTag? = null,
+    /** The measures behind [valuationTag], in words. */
+    val valuationNote: String? = null,
 ) {
     val isLive: Boolean get() = dataSource != null
 

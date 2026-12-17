@@ -11,6 +11,7 @@ from typing import Optional
 
 from . import setup_analyzer as sa
 from . import shariah
+from . import valuation
 
 SCHEMA_VERSION = 1
 TOP_N = 200
@@ -167,15 +168,35 @@ def _suggestion(asset_class: str, inst: Instrument, history: PriceHistory, statu
         "barOpen": _r(candles[-1].open),
         "barHigh": _r(candles[-1].high),
         "barLow": _r(candles[-1].low),
+        # Filled in by apply_valuations when fundamentals are available.
+        "valuationTag": None,
+        "valuationNote": None,
         "_traded_value": history.avg_traded_value,
     }
+
+
+def apply_valuations(result: MarketResult, fundamentals: dict[str, valuation.Fundamentals]) -> int:
+    """Tags the market's suggestions in place and returns how many were tagged."""
+    values = valuation.value_market(fundamentals)
+    tagged = 0
+    for s in result.suggestions:
+        v = values.get(s["ticker"])
+        if v:
+            s["valuationTag"], s["valuationNote"] = v.tag, v.note
+            tagged += 1
+    return tagged
 
 
 def _r(v: float) -> float:
     return round(v, 4)
 
 
-def assemble(results: list[MarketResult], errors: dict[str, str], now: Optional[datetime] = None) -> dict:
+def assemble(
+    results: list[MarketResult],
+    errors: dict[str, str],
+    now: Optional[datetime] = None,
+    crypto_valuation: Optional[dict[str, dict]] = None,
+) -> dict:
     """The feed document. A market in `errors` is listed with its error and no suggestions, so the
     app keeps that market's cached rows."""
     now = now or datetime.now(timezone.utc)
@@ -197,4 +218,6 @@ def assemble(results: list[MarketResult], errors: dict[str, str], now: Optional[
         "generatedAt": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "markets": markets,
         "suggestions": [s for r in results for s in r.suggestions],
+        # Coins are priced and tagged on the phone; null when every source failed.
+        "cryptoValuation": {"asOf": now.date().isoformat(), "coins": crypto_valuation} if crypto_valuation else None,
     }

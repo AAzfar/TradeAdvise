@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,11 +30,13 @@ import androidx.compose.ui.unit.dp
 import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.ShariahStatus
 import com.tradeadvise.app.domain.model.TradeStatus
+import com.tradeadvise.app.domain.model.ValuationTag
 import com.tradeadvise.app.ui.theme.AgmBlue
 import com.tradeadvise.app.ui.theme.Brand
 import com.tradeadvise.app.ui.theme.DividendGold
 import com.tradeadvise.app.ui.theme.LossRed
 import com.tradeadvise.app.ui.theme.NonShariahRed
+import com.tradeadvise.app.ui.theme.ProfitGreen
 import com.tradeadvise.app.ui.theme.ShariahGreen
 import com.tradeadvise.app.ui.theme.UnverifiedGrey
 import com.tradeadvise.app.ui.theme.WarningAmber
@@ -125,6 +128,14 @@ fun MalaysiaVenueBadge(venue: String?, modifier: Modifier = Modifier) {
         MetaBadge("MY: $venue", AgmBlue, modifier, icon = Icons.Default.Check)
     } else {
         MetaBadge("Not on Luno MY", WarningAmber, modifier, icon = Icons.Default.Info)
+    }
+}
+
+@Composable
+fun ValuationBadge(tag: ValuationTag, modifier: Modifier = Modifier) {
+    when (tag) {
+        ValuationTag.UNDERVALUED -> MetaBadge(tag.label, ProfitGreen, modifier, icon = Icons.Default.Check, filled = true)
+        ValuationTag.VALUE_TRAP_RISK -> MetaBadge(tag.label, WarningAmber, modifier, icon = Icons.Default.Warning)
     }
 }
 

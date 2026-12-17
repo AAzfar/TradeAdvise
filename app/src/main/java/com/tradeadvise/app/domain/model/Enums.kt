@@ -15,6 +15,13 @@ enum class ShariahStatus(val label: String) {
     UNVERIFIED("Unverified"),
 }
 
+/** Valuation label, set only when the data supports it; null on a suggestion = not cheap, or not enough data. */
+enum class ValuationTag(val label: String) {
+    UNDERVALUED("Undervalued"),
+    /** Cheap on the same measures, but the business or network is shrinking. */
+    VALUE_TRAP_RISK("Value trap risk"),
+}
+
 enum class RuleCategory(val displayName: String) {
     RISK("Risk & Sizing"),
     SETUP("Setup & Liquidity"),

@@ -72,6 +72,8 @@ fun DailySuggestionDto.toEntity(fetchedAt: Long) = DailySuggestionEntity(
     barOpen = barOpen,
     barHigh = barHigh,
     barLow = barLow,
+    valuationTag = valuationTag,
+    valuationNote = valuationNote,
 )
 
 fun DailySuggestionEntity.toDomain() = DailySuggestion(
@@ -106,6 +108,8 @@ fun DailySuggestionEntity.toDomain() = DailySuggestion(
     barOpen = barOpen,
     barHigh = barHigh,
     barLow = barLow,
+    valuationTag = valuationTag,
+    valuationNote = valuationNote,
 )
 
 fun TradePlanSession.toEntity() = TradePlanSessionEntity(

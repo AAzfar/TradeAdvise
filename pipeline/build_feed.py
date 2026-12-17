@@ -65,6 +65,24 @@ def run_market(market: str, sc_list: shariah.ScList, now: datetime) -> feed.Mark
     return feed.build_market(market, universe, histories, sc_list)
 
 
+def tag_valuations(result: feed.MarketResult) -> None:
+    """Adds the undervalued / value trap tags. Never blocks the feed: without data, rows stay untagged."""
+    try:
+        data = fetch.fundamentals([s["ticker"] for s in result.suggestions])
+        tagged = feed.apply_valuations(result, data)
+        log.info("%s: fundamentals for %d of %d, %d tagged", result.asset_class, len(data), len(result.suggestions), tagged)
+    except Exception as e:
+        log.warning("%s: no valuation tags: %s", result.asset_class, e)
+
+
+def crypto_valuation(now: datetime):
+    try:
+        return fetch.crypto_metrics(now.date())
+    except Exception as e:
+        log.warning("no crypto valuation data: %s", e)
+        return None
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", type=Path, required=True)
@@ -84,6 +102,7 @@ def main(argv=None) -> int:
         try:
             result = run_market(market, sc_list, now)
             results.append(result)
+            tag_valuations(result)
             log.info(
                 "%s: %d suggestions (top %d, %d non-Shariah removed, %d without data)",
                 market, len(result.suggestions), result.universe, result.excluded_non_shariah, result.failed,
@@ -96,7 +115,7 @@ def main(argv=None) -> int:
         log.error("every market failed; not writing a feed")
         return 1
 
-    document = feed.assemble(results, errors, now)
+    document = feed.assemble(results, errors, now, crypto_valuation(now))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(document, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     log.info("wrote %s (%d suggestions)", args.out, len(document["suggestions"]))

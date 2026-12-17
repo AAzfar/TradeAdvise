@@ -4,9 +4,11 @@ import com.tradeadvise.app.data.remote.crypto.CryptoSuggestionSource
 import com.tradeadvise.app.data.remote.mock.SampleMarketData
 import com.tradeadvise.app.data.remote.stocks.FmpUsStockSuggestionSource
 import com.tradeadvise.app.data.remote.stocks.StockFeedParser
+import com.tradeadvise.app.data.remote.stocks.StockFeedResult
 import com.tradeadvise.app.data.remote.stocks.StockFeedSource
 import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.ShariahStatus
+import com.tradeadvise.app.domain.model.ValuationTag
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -55,6 +57,9 @@ data class DailySuggestionDto(
     val barOpen: Double? = null,
     val barHigh: Double? = null,
     val barLow: Double? = null,
+    /** Set only when the data supports it; null = not cheap, or not enough data. */
+    val valuationTag: ValuationTag? = null,
+    val valuationNote: String? = null,
 )
 
 /**
@@ -93,6 +98,7 @@ class RetrofitWatchlistDataSource @Inject constructor(
 /**
  * Live data where a provider exists:
  * - Crypto: Binance / Bitget daily candles, fetched on the phone.
+ *   Their valuation numbers come from the stock feed; without it coins load untagged.
  * - Bursa + US stocks: the daily stock feed (one JSON file) when a feed URL is configured.
  *   Otherwise US from FMP if an API key is set, and sample data for the rest.
  */
@@ -109,8 +115,15 @@ class LiveWatchlistDataSource @Inject constructor(
     override suspend fun fetch(date: LocalDate, skip: Set<AssetClass>): WatchlistFetch = coroutineScope {
         val sample = SampleMarketData.suggestions(date)
         val stockMarkets = StockFeedParser.MARKETS.filter { it !in skip }
-        val cryptoJob = async { if (AssetClass.CRYPTO in skip) null else capture { crypto.fetchSuggestions(date) } }
-        val stocksJob = async { stocks(stockMarkets, date, sample) }
+        val feedJob = async { if (stockFeed.isConfigured) capture { stockFeed.fetch() } else null }
+        val cryptoJob = async {
+            if (AssetClass.CRYPTO in skip) return@async null
+            capture {
+                val valuation = feedJob.await()?.getOrNull()?.cryptoValuation
+                crypto.fetchSuggestions(date, valuation?.metricsOn(date).orEmpty())
+            }
+        }
+        val stocksJob = async { stocks(stockMarkets, date, sample, feedJob.await()) }
 
         val suggestions = mutableListOf<DailySuggestionDto>()
         val failures = mutableMapOf<AssetClass, String>()
@@ -127,12 +140,13 @@ class LiveWatchlistDataSource @Inject constructor(
         markets: List<AssetClass>,
         date: LocalDate,
         sample: List<DailySuggestionDto>,
+        /** null = no feed URL configured. */
+        feed: Result<StockFeedResult>?,
     ): Map<AssetClass, Result<List<DailySuggestionDto>>> {
         if (markets.isEmpty()) return emptyMap()
         fun sampleOf(market: AssetClass) = Result.success(sample.filter { it.assetClass == market })
 
-        if (stockFeed.isConfigured) {
-            val feed = capture { stockFeed.fetch() }
+        if (feed != null) {
             return markets.associateWith { market ->
                 feed.fold(
                     onSuccess = { r ->

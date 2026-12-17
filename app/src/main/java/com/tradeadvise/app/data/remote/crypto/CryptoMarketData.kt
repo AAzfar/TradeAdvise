@@ -2,6 +2,8 @@ package com.tradeadvise.app.data.remote.crypto
 
 import com.tradeadvise.app.data.remote.DailySuggestionDto
 import com.tradeadvise.app.domain.market.Candle
+import com.tradeadvise.app.domain.market.CoinMetrics
+import com.tradeadvise.app.domain.market.CryptoValuation
 import com.tradeadvise.app.domain.market.SetupAnalyzer
 import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.ShariahStatus
@@ -221,11 +223,13 @@ class CryptoSuggestionSource @Inject constructor(
 ) {
     suspend fun fetchSuggestions(
         date: LocalDate,
+        /** Valuation numbers by ticker ("BTC"); a coin without them is left untagged. */
+        metrics: Map<String, CoinMetrics> = emptyMap(),
         assets: List<TrackedCryptoAsset> = CryptoAssetCatalog.assets,
     ): List<DailySuggestionDto> = coroutineScope {
         val gate = Semaphore(MAX_CONCURRENT_REQUESTS)
         val results = assets
-            .map { asset -> async { gate.withPermit { attempt { buildSuggestion(asset, date) } } } }
+            .map { asset -> async { gate.withPermit { attempt { buildSuggestion(asset, date, metrics[asset.base]) } } } }
             .awaitAll()
         val ok = results.mapNotNull { it.getOrNull() }
         if (ok.isEmpty()) {
@@ -246,13 +250,21 @@ class CryptoSuggestionSource @Inject constructor(
         return buildSuggestion(asset, date)
     }
 
-    private suspend fun buildSuggestion(asset: TrackedCryptoAsset, date: LocalDate): DailySuggestionDto {
+    private suspend fun buildSuggestion(
+        asset: TrackedCryptoAsset,
+        date: LocalDate,
+        metrics: CoinMetrics? = null,
+    ): DailySuggestionDto {
         val candles = fetchCandles(asset)
         require(candles.isNotEmpty()) { "No candles returned for ${asset.exchangeSymbol}" }
         val now = clock.millis()
         val lastPrice = candles.last().close
         // The newest daily candle is still forming; analyse closed candles only.
-        val analysis = SetupAnalyzer.analyze(candles.filter { it.closeTime < now }, lastPrice)
+        val closed = candles.filter { it.closeTime < now }
+        // Setups stay on the window they were designed for: more candles would switch on Volume
+        // Breakout, which was only tested on stocks.
+        val analysis = SetupAnalyzer.analyze(closed.takeLast(SETUP_CANDLES), lastPrice)
+        val valuation = metrics?.let { CryptoValuation.evaluate(it, closed, lastPrice) }
         return DailySuggestionDto(
             id = "CR-${asset.exchangeSymbol}",
             symbol = asset.displaySymbol,
@@ -275,6 +287,8 @@ class CryptoSuggestionSource @Inject constructor(
             sma50 = analysis.sma50,
             avgDailyValue = analysis.avgDailyValue,
             volumeRatio = analysis.volumeRatio,
+            valuationTag = valuation?.tag,
+            valuationNote = valuation?.note,
         )
     }
 
@@ -315,7 +329,9 @@ class CryptoSuggestionSource @Inject constructor(
     }
 
     companion object {
-        private const val CANDLE_LIMIT = 120
+        /** Enough closed days for the Mayer Multiple, plus the candle that is still forming. */
+        private const val CANDLE_LIMIT = CryptoValuation.MAYER_DAYS + 1
+        private const val SETUP_CANDLES = 119
         /** Keeps a 55-coin refresh well inside both exchanges' public rate limits. */
         private const val MAX_CONCURRENT_REQUESTS = 6
     }

@@ -4,11 +4,13 @@ import com.tradeadvise.app.data.remote.stocks.StockFeedDto
 import com.tradeadvise.app.data.remote.stocks.StockFeedParser
 import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.ShariahStatus
+import com.tradeadvise.app.domain.model.ValuationTag
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class StockFeedTest {
 
@@ -43,6 +45,30 @@ class StockFeedTest {
         // A failed market is reported, so the repository keeps its cached rows.
         assertTrue(AssetClass.US_STOCK !in result.suggestions)
         assertTrue(result.failures.getValue(AssetClass.US_STOCK).contains("boom"))
+    }
+
+    @Test fun readsValuationTagsAndDropsStaleCoinMetrics() {
+        val text = feed("""{"asOf":null,"count":0,"error":"x"}""")
+            .replace("\"score\":2", "\"valuationTag\":\"UNDERVALUED\",\"valuationNote\":\"Cheap on P/B 0.80.\",\"score\":2")
+            .replaceFirst("\"schemaVersion\":1", """"schemaVersion":1,"cryptoValuation":{"asOf":"2026-12-15","coins":{"BTC":{"mvrv":0.87,"usageBasis":null}}}""")
+        val result = StockFeedParser.split(json.decodeFromString<StockFeedDto>(text))
+        val tenaga = result.suggestions.getValue(AssetClass.MY_STOCK).single()
+        assertEquals(ValuationTag.UNDERVALUED, tenaga.valuationTag)
+        assertEquals("Cheap on P/B 0.80.", tenaga.valuationNote)
+
+        val coins = result.cryptoValuation!!
+        assertEquals(0.87, coins.metricsOn(LocalDate.parse("2026-12-22")).getValue("BTC").mvrv!!, 0.0)
+        assertTrue(coins.metricsOn(LocalDate.parse("2026-12-23")).isEmpty())
+    }
+
+    @Test fun unknownValuationTagAndOlderFeedsStillLoad() {
+        val old = feed("""{"asOf":null,"count":0,"error":"x"}""")
+        val newer = old.replace("\"score\":2", "\"valuationTag\":\"SOMETHING_NEW\",\"score\":2")
+        for (text in listOf(old, newer)) {
+            val result = StockFeedParser.split(json.decodeFromString<StockFeedDto>(text))
+            assertNull(result.suggestions.getValue(AssetClass.MY_STOCK).single().valuationTag)
+            assertNull(result.cryptoValuation)
+        }
     }
 
     @Test fun marketWithoutRowsIsAFailure() {

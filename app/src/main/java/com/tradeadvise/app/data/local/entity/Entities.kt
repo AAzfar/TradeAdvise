@@ -8,6 +8,7 @@ import com.tradeadvise.app.domain.model.RuleCategory
 import com.tradeadvise.app.domain.model.ShariahStatus
 import com.tradeadvise.app.domain.model.TradeOutcome
 import com.tradeadvise.app.domain.model.TradeStatus
+import com.tradeadvise.app.domain.model.ValuationTag
 
 // Enum columns use Room's built-in enum <-> TEXT (enum name) adapter.
 
@@ -95,4 +96,7 @@ data class DailySuggestionEntity(
     val barOpen: Double? = null,
     val barHigh: Double? = null,
     val barLow: Double? = null,
+    // Added in DB version 5.
+    val valuationTag: ValuationTag? = null,
+    val valuationNote: String? = null,
 )

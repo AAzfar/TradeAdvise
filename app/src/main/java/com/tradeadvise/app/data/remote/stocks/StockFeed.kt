@@ -2,11 +2,13 @@ package com.tradeadvise.app.data.remote.stocks
 
 import com.tradeadvise.app.BuildConfig
 import com.tradeadvise.app.data.remote.DailySuggestionDto
+import com.tradeadvise.app.domain.market.CoinMetrics
 import com.tradeadvise.app.domain.model.AssetClass
 import kotlinx.serialization.Serializable
 import retrofit2.HttpException
 import retrofit2.http.GET
 import retrofit2.http.Url
+import java.time.LocalDate
 import javax.inject.Inject
 
 /**
@@ -19,7 +21,34 @@ data class StockFeedDto(
     val generatedAt: String,
     val markets: Map<String, StockFeedMarketDto> = emptyMap(),
     val suggestions: List<DailySuggestionDto> = emptyList(),
+    val cryptoValuation: CryptoValuationDto? = null,
 )
+
+/** Numbers behind the coins' valuation tags, by ticker ("BTC"). The tag itself is worked out on the phone. */
+@Serializable
+data class CryptoValuationDto(
+    val asOf: String,
+    val coins: Map<String, CoinMetricsDto> = emptyMap(),
+) {
+    /** Empty once the data is over [MAX_AGE_DAYS] old, so a stopped feed can't keep tagging coins. */
+    fun metricsOn(today: LocalDate): Map<String, CoinMetrics> =
+        if (LocalDate.parse(asOf).isBefore(today.minusDays(MAX_AGE_DAYS))) emptyMap() else coins.mapValues { it.value.toDomain() }
+
+    companion object {
+        const val MAX_AGE_DAYS = 7L
+    }
+}
+
+@Serializable
+data class CoinMetricsDto(
+    val mvrv: Double? = null,
+    val marketCap: Double? = null,
+    val circulatingShare: Double? = null,
+    val usageRatio: Double? = null,
+    val usageBasis: String? = null,
+) {
+    fun toDomain() = CoinMetrics(mvrv, marketCap, circulatingShare, usageRatio, usageBasis)
+}
 
 @Serializable
 data class StockFeedMarketDto(
@@ -37,6 +66,7 @@ interface StockFeedApi {
 data class StockFeedResult(
     val suggestions: Map<AssetClass, List<DailySuggestionDto>>,
     val failures: Map<AssetClass, String>,
+    val cryptoValuation: CryptoValuationDto? = null,
 )
 
 object StockFeedParser {
@@ -59,7 +89,7 @@ object StockFeedParser {
                 else -> suggestions[market] = rows
             }
         }
-        return StockFeedResult(suggestions, failures)
+        return StockFeedResult(suggestions, failures, feed.cryptoValuation)
     }
 }
 

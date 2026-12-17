@@ -6,9 +6,10 @@ An Android app that enforces trading discipline for **Bursa Malaysia stocks, US 
 
 ## Features
 
-- **Daily watchlist.** Trade setups for each market, with filter chips for market (All / Bursa / US / Crypto) and attributes (Shariah Only, Dividend Stocks, AGM Announced). Each card shows a Shariah badge, the setup type and timeframe, support and resistance, a catalyst and a risk warning. Stock cards also show the dividend yield, ex-dividend date and AGM date. Pull down to refresh, or tap the refresh icon.
+- **Daily watchlist.** Trade setups for each market, with filter chips for market (All / Bursa / US / Crypto) and attributes (Shariah Only, Dividend Stocks, AGM Announced, Undervalued). Each card shows a Shariah badge, the setup type and timeframe, support and resistance, a catalyst and a risk warning. Stock cards also show the dividend yield, ex-dividend date and AGM date. Pull down to refresh, or tap the refresh icon.
 - **Search.** The box above the filters finds a stock or coin by symbol, name or Bursa code (for example `BTC`, `Tenaga` or `5347`). A search covers every tracked asset, not only today's picks, so you can look up something with no setup today; the market and Shariah/dividend/AGM filters still apply. Exact symbol matches come first, then symbols that start with the text, then names, with the ranking breaking ties.
 - **Ranked picks.** The watchlist is ordered from the most to the least attractive setup, with Bursa, US and crypto mixed together. Each card shows its rank, a **Buy setup** or **Wait** label, the 0–3 setup score, reward:risk and upside. Buy setups come first: these are the cards the checklist's trade signal would call a buy (trigger, uptrend, stop within 3 ATR, R:R of at least 1:1.5, or a volume breakout). Volume breakouts lead the buy setups (see "Volume breakouts" below). Within each group, cards are ordered by score × 2 + R:R (capped at 4), +1 for a trigger, +0.5 for Shariah-compliant, −0.5 for a projected target, −2 for a breakout (breakouts did worst in the backtest) and −2 for a Bursa buy setup (Bursa buy setups lost money in the backtest while US ones didn't; with this, the top 3 buy setups averaged +0.04R instead of −0.05R, within the noise but in the right direction). A Bursa buy setup still ranks above any card that isn't a buy setup, and Bursa volume breakouts are exempt from the penalty. The ranking measures how clean a setup is, not expected profit. See `domain/trade/PickRanking.kt`.
+- **Undervalued tag.** Stocks and coins that look cheap *and* healthy get a green **Undervalued** badge with the numbers behind it. Ones that are cheap but shrinking get an amber **Value trap risk** badge with the reason. The **Undervalued** chip filters to the green ones; add *All Categories* to include those with no trade setup today. The tag doesn't change the ranking, the trade signal or the checklist. See "Undervalued tag" below.
 - **Stale feed warning.** If the daily stock feed stops updating, an amber card at the top of the watchlist says which market is behind and since when, for example "Bursa data is from Fri 11 Dec, 3 trading days behind." A market's close is expected by 19:00 local time (Malaysia for Bursa, New York for the US), after the feed's scheduled builds. Public holidays aren't known, so a single missing session isn't reported; two or more are. Crypto and sample data are not checked. See `domain/trade/FeedFreshness.kt`.
 - **Track record.** Above the cards, one line says how buy setups have done over the past year, for example "Buy setups have averaged −0.02R per trade over the past year (backtest, 995 trades)", with the share that hit target or were stopped, the result per market and the volume breakouts' own result. It's green when the average is above zero and amber otherwise. It comes from the weekly Ranking check (see below), is cached for offline use, and is before trading costs. If the check ran with a different stop, R:R or volume breakout rule than the app uses, the line says so.
 - **Pre-trade checklist gatekeeper.** A summary banner shows the asset's Shariah, dividend and AGM details. A calculator takes capital, risk % (slider), entry, stop-loss and take-profit, and shows the results live:
@@ -108,7 +109,7 @@ Two coins on Luno's MYR markets are excluded:
 - **SONIC:** Bitget's `SONICUSDT` is priced about 65% away from Luno's SONIC, so it appears to be a different token with the same ticker.
 - **TON:** neither exchange currently trades `TONUSDT`.
 
-`CryptoSuggestionSource` pulls the last 120 daily candles for each coin. This needs no API key.
+`CryptoSuggestionSource` pulls the last 201 daily candles for each coin. Setups use the latest 120; the rest are for the Mayer Multiple. This needs no API key.
 - **Binance** is the source for most coins. It tries `data-api.binance.vision` first and falls back to `api.binance.com`.
 - **Bitget** is the source for coins Binance doesn't list: BGB, HTX, PI, and HNT, whose Binance market is no longer trading.
 
@@ -118,7 +119,7 @@ From the **closed** candles, `domain/market/SetupAnalyzer.kt` works out:
 
 - **Support / resistance:** the nearest 3-bar swing low below price and the nearest swing high above it. If there isn't one, it uses the recent range. If price is at its range highs, resistance is projected at 3 × ATR above price, and the card says it is projected.
 - **Setup type**, checked in this order:
-  - Volume Breakout: the last close is above the prior 20-day high on at least 1.5× its 20-day average volume, and either ADX (14) is above 25 or yesterday's Bollinger bandwidth was in the lowest fifth of the last 120 days (a squeeze). Needs 140 daily candles, so crypto (120 candles) never shows it; it was only tested on stocks.
+  - Volume Breakout: the last close is above the prior 20-day high on at least 1.5× its 20-day average volume, and either ADX (14) is above 25 or yesterday's Bollinger bandwidth was in the lowest fifth of the last 120 days (a squeeze). Needs 140 daily candles, so crypto (setups use 120 candles) never shows it; it was only tested on stocks.
   - Breakout Above Resistance: the last close is above the prior 20-day high
   - Pullback in Uptrend: price is above the 50-day average and within 1 ATR of the 20-day average
   - Support Bounce: price is within 1.5 ATR of support after a green day
@@ -191,7 +192,8 @@ The app does not call a stock API for each of hundreds of stocks. A scheduled jo
 2. **Shariah filter.** Confirmed non-Shariah counters are removed, so each market ends up with fewer than 200.
 3. **Prices.** 9 months of daily OHLCV and dividends for every remaining stock, downloaded in batches of 100 with `yfinance`.
 4. **Setups.** The same analysis the app uses for crypto, plus a 0–3 score: near support, above the 50-day average, volume surge. Rows are ordered by score. `pipeline/stockfeed/setup_analyzer.py` is a port of `SetupAnalyzer.kt`; change both together.
-5. **Publish.** The JSON is force-pushed to the `feed` branch.
+5. **Valuation.** One fundamentals call per stock for the undervalued tag, plus three calls for the coins' on-chain and supply numbers. If these fail, the feed is still published, without tags.
+6. **Publish.** The JSON is force-pushed to the `feed` branch.
 
 A market that fails is written with its error and no rows. The app then keeps that market's cached rows and shows which market wasn't updated.
 
@@ -204,7 +206,7 @@ A market that fails is written with its error and no rows. The app then keeps th
 
 **Not in the feed:** upcoming ex-dividend dates and AGM dates. They need per-company announcements, so cards show "AGM: no data". Whether a stock paid a dividend in the last 12 months, and its trailing yield, are included.
 
-**Data source caveat:** Yahoo has no official API, and its terms restrict automated use. The job is low volume (about 7 requests a run, twice a day, from one runner) and is for personal use. If Yahoo blocks GitHub's runners or changes its endpoints, the run fails and the app keeps the last good data. `pipeline/stockfeed/fetch.py` is the only file that would need changing to move to a licensed source.
+**Data source caveat:** Yahoo has no official API, and its terms restrict automated use. The job is modest in volume (about 7 batch requests plus one fundamentals request per listed stock, around 340 a run, twice a day, from one runner) and is for personal use. If Yahoo blocks GitHub's runners or changes its endpoints, the run fails and the app keeps the last good data. `pipeline/stockfeed/fetch.py` is the only file that would need changing to move to a licensed source.
 
 **Setup.**
 1. Push the repo. Under **Actions**, run **Daily stock feed** once by hand (*Run workflow*).
@@ -225,6 +227,38 @@ python -m unittest discover -s tests          # offline, no dependencies
 pip install -r requirements.txt
 python build_feed.py --out out/daily_suggestions.json
 ```
+
+## Undervalued tag
+
+A stock or coin needs **at least two** "cheap" measures and must pass **every** check. Missing data never counts in its favour, so no badge means "not cheap" or "not enough data".
+
+**Stocks** (`pipeline/stockfeed/valuation.py`, from Yahoo fundamentals):
+
+| Cheap when | Rule |
+|---|---|
+| P/E | At least 20% below the median of its peers |
+| PEG | Below 1, using forecast growth of 5–40% (higher is usually a rebound from a bad year) |
+| P/FCF | At least 20% below the median of its peers; not used for financials |
+| P/B | Below 1; financials, property, utilities, energy, materials and industrials only |
+| Dividend yield | At least 3%, 20% above its own 5-year average, with a payout of 80% or less |
+
+- **Peers** are the tracked stocks in the same market and industry, or the same sector if there are fewer than 5.
+- **Cyclicals** (energy, materials, semiconductors, computer hardware, plantations): P/E, PEG and P/FCF count as one measure, because they all look cheap at an earnings peak.
+- **Checks:** ROE of 12% or more, debt/equity of 100% or less, positive free cash flow, and revenue and forecast earnings not falling. Debt and cash flow aren't judged for financials.
+- **Value trap risk** replaces the tag when latest-quarter revenue is down more than 1% on the year, free cash flow is negative, or earnings are forecast to fall more than 10%. High debt or a low ROE only blocks the tag.
+
+**Coins** (`domain/market/CryptoValuation.kt`, worked out on the phone from its candles plus numbers in the feed):
+
+| Cheap when | Rule | Source |
+|---|---|---|
+| MVRV | 1.0 or below | CoinMetrics community API |
+| Mayer Multiple | Price below its 200-day average; market cap of $1 billion or more | Binance / Bitget |
+| Use growing, price not | Active addresses (or network fees) up 5% or more on their longer average, price up no more than 5% in 30 days | CoinMetrics, DefiLlama |
+
+- **Checks:** at least 70% of the fully diluted supply is circulating (CoinGecko), and network use hasn't fallen more than 20%. Failing either shows **Value trap risk**.
+- 29 coins have enough free data to be tagged (`VALUED_COINS` in `fetch.py`). Coin numbers over 7 days old are ignored.
+
+**Limits.** The thresholds are judgement calls and **haven't been backtested**: free sources don't give past fundamentals. In a broad crypto downturn many large coins pass at once, because MVRV and the Mayer Multiple fall together. Not included, for lack of a free source: P/E against its own 5-year average, NVT and developer activity. No DCF or dividend discount value is calculated.
 
 ## Does the ranking work? (Ranking check)
 

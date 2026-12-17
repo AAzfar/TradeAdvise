@@ -63,6 +63,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tradeadvise.app.domain.market.SetupAnalyzer
 import com.tradeadvise.app.domain.model.DailySuggestion
+import com.tradeadvise.app.domain.model.ValuationTag
 import com.tradeadvise.app.domain.trade.FeedFreshness
 import com.tradeadvise.app.domain.trade.PickRank
 import com.tradeadvise.app.domain.trade.StaleMarket
@@ -71,6 +72,7 @@ import com.tradeadvise.app.domain.trade.TrackRecordText
 import com.tradeadvise.app.ui.components.AssetClassBadge
 import com.tradeadvise.app.ui.components.AssetMetaBadges
 import com.tradeadvise.app.ui.components.MetaBadge
+import com.tradeadvise.app.ui.components.ValuationBadge
 import com.tradeadvise.app.ui.theme.LossRed
 import com.tradeadvise.app.ui.theme.UnverifiedGrey
 import com.tradeadvise.app.ui.theme.NumericStyle
@@ -106,6 +108,7 @@ fun WatchlistRoute(
         onShariahOnlyToggled = viewModel::onShariahOnlyToggled,
         onDividendOnlyToggled = viewModel::onDividendOnlyToggled,
         onAgmOnlyToggled = viewModel::onAgmOnlyToggled,
+        onUndervaluedOnlyToggled = viewModel::onUndervaluedOnlyToggled,
         onQueryChanged = viewModel::onQueryChanged,
         onClearQuery = viewModel::clearQuery,
         onClearFilters = viewModel::clearAttributeFilters,
@@ -125,6 +128,7 @@ fun WatchlistScreen(
     onShariahOnlyToggled: () -> Unit,
     onDividendOnlyToggled: () -> Unit,
     onAgmOnlyToggled: () -> Unit,
+    onUndervaluedOnlyToggled: () -> Unit,
     onQueryChanged: (String) -> Unit,
     onClearQuery: () -> Unit,
     onClearFilters: () -> Unit,
@@ -204,6 +208,7 @@ fun WatchlistScreen(
                         onShariahOnlyToggled = onShariahOnlyToggled,
                         onDividendOnlyToggled = onDividendOnlyToggled,
                         onAgmOnlyToggled = onAgmOnlyToggled,
+                        onUndervaluedOnlyToggled = onUndervaluedOnlyToggled,
                         onQueryChanged = onQueryChanged,
                         onClearQuery = onClearQuery,
                     )
@@ -223,6 +228,7 @@ fun WatchlistScreen(
                             onClearQuery = onClearQuery,
                             hasFilters = state.filters.hasAttributeFilter,
                             noPicks = state.filters.picksOnly && state.totalCount > 0,
+                            undervaluedOnly = state.filters.undervaluedOnly,
                             onShowAll = { onPicksOnlySelected(false) },
                             onClearFilters = onClearFilters,
                             onRefresh = onRefresh,
@@ -241,7 +247,7 @@ fun WatchlistScreen(
                     Text(
                         "Not investment advice. Live cards use daily candles (crypto from Binance or Bitget, Bursa and US " +
                             "stocks from the daily stock feed); their setup, support and resistance are " +
-                            "calculated automatically. Cards marked Sample use illustrative data. Shariah status can change " +
+                            "calculated automatically. Undervalued is a rule-based screen, not a price forecast. Cards marked Sample use illustrative data. Shariah status can change " +
                             "at each review. Verify against the latest SC SAC list (Bursa) or your chosen screening methodology.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -317,6 +323,7 @@ private fun FilterSection(
     onShariahOnlyToggled: () -> Unit,
     onDividendOnlyToggled: () -> Unit,
     onAgmOnlyToggled: () -> Unit,
+    onUndervaluedOnlyToggled: () -> Unit,
     onQueryChanged: (String) -> Unit,
     onClearQuery: () -> Unit,
 ) {
@@ -364,6 +371,7 @@ private fun FilterSection(
             AttributeChip("Shariah Only", filters.shariahOnly, onShariahOnlyToggled)
             AttributeChip("Dividend Stocks", filters.dividendOnly, onDividendOnlyToggled)
             AttributeChip("AGM Announced", filters.agmOnly, onAgmOnlyToggled)
+            AttributeChip("Undervalued", filters.undervaluedOnly, onUndervaluedOnlyToggled)
         }
         val showing = if (filters.isSearching) {
             "Found $shown ${if (shown == 1) "match" else "matches"} for “${filters.query.trim()}” in all categories"
@@ -459,6 +467,8 @@ fun SuggestionCard(
                 malaysiaVenue = suggestion.malaysiaVenue,
             )
 
+            suggestion.valuationTag?.let { ValuationRow(it, suggestion.valuationNote) }
+
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
             Text(
@@ -485,6 +495,17 @@ fun SuggestionCard(
             Button(onClick = onRunChecklist, modifier = Modifier.fillMaxWidth()) {
                 Text("Run Pre-Trade Checklist")
             }
+        }
+    }
+}
+
+/** Valuation label with the measures behind it. Separate from the trade setup, and not part of the ranking. */
+@Composable
+private fun ValuationRow(tag: ValuationTag, note: String?) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ValuationBadge(tag)
+        if (!note.isNullOrBlank()) {
+            Text(note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -539,6 +560,7 @@ private fun EmptyWatchlist(
     onClearQuery: () -> Unit,
     hasFilters: Boolean,
     noPicks: Boolean,
+    undervaluedOnly: Boolean,
     onShowAll: () -> Unit,
     onClearFilters: () -> Unit,
     onRefresh: () -> Unit,
@@ -570,6 +592,10 @@ private fun EmptyWatchlist(
             }
             TextButton(onClick = onClearQuery) { Text("Clear search") }
         } else if (hasFilters) {
+            // Cheap assets often have no setup today, so they sit outside Today's Picks.
+            if (noPicks && undervaluedOnly) {
+                TextButton(onClick = onShowAll) { Text("Show All Categories") }
+            }
             TextButton(onClick = onClearFilters) { Text("Clear attribute filters") }
         } else if (noPicks) {
             TextButton(onClick = onShowAll) { Text("Show All Categories") }

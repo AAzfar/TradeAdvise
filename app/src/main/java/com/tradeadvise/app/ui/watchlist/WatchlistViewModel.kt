@@ -6,6 +6,7 @@ import com.tradeadvise.app.data.repository.TrackRecordStore
 import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.DailySuggestion
 import com.tradeadvise.app.domain.model.ShariahStatus
+import com.tradeadvise.app.domain.model.ValuationTag
 import com.tradeadvise.app.domain.repository.RefreshResult
 import com.tradeadvise.app.domain.repository.WatchlistRepository
 import com.tradeadvise.app.domain.trade.PickRank
@@ -40,10 +41,11 @@ data class WatchlistFilters(
     val shariahOnly: Boolean = false,
     val dividendOnly: Boolean = false,
     val agmOnly: Boolean = false,
+    val undervaluedOnly: Boolean = false,
     /** Free-text search on symbol, name or code. While not blank it searches every category, not only picks. */
     val query: String = "",
 ) {
-    val hasAttributeFilter: Boolean get() = shariahOnly || dividendOnly || agmOnly
+    val hasAttributeFilter: Boolean get() = shariahOnly || dividendOnly || agmOnly || undervaluedOnly
     val isSearching: Boolean get() = query.isNotBlank()
 }
 
@@ -72,7 +74,8 @@ fun List<DailySuggestion>.applyFilters(filters: WatchlistFilters): List<DailySug
         (filters.market.assetClass == null || s.assetClass == filters.market.assetClass) &&
         (!filters.shariahOnly || s.shariahStatus == ShariahStatus.SHARIAH_COMPLIANT) &&
         (!filters.dividendOnly || (s.assetClass.isStock && s.paysDividend == true)) &&
-        (!filters.agmOnly || (s.assetClass.isStock && s.hasAgm == true))
+        (!filters.agmOnly || (s.assetClass.isStock && s.hasAgm == true)) &&
+        (!filters.undervaluedOnly || s.valuationTag == ValuationTag.UNDERVALUED)
 }
 
 /**
@@ -160,9 +163,12 @@ class WatchlistViewModel @Inject constructor(
     fun onShariahOnlyToggled() = filters.update { it.copy(shariahOnly = !it.shariahOnly) }
     fun onDividendOnlyToggled() = filters.update { it.copy(dividendOnly = !it.dividendOnly) }
     fun onAgmOnlyToggled() = filters.update { it.copy(agmOnly = !it.agmOnly) }
+    fun onUndervaluedOnlyToggled() = filters.update { it.copy(undervaluedOnly = !it.undervaluedOnly) }
     fun onQueryChanged(query: String) = filters.update { it.copy(query = query) }
     fun clearQuery() = filters.update { it.copy(query = "") }
-    fun clearAttributeFilters() = filters.update { it.copy(shariahOnly = false, dividendOnly = false, agmOnly = false) }
+    fun clearAttributeFilters() = filters.update {
+        it.copy(shariahOnly = false, dividendOnly = false, agmOnly = false, undervaluedOnly = false)
+    }
 
     init {
         // First launch shows the offline seed instantly, then swaps in live data when reachable.

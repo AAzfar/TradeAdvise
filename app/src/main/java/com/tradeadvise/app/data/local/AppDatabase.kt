@@ -24,7 +24,7 @@ import javax.inject.Provider
         TradePlanSessionEntity::class,
         DailySuggestionEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -73,6 +73,14 @@ abstract class AppDatabase : RoomDatabase() {
                 listOf("barOpen", "barHigh", "barLow").forEach {
                     db.execSQL("ALTER TABLE daily_suggestions ADD COLUMN $it REAL")
                 }
+            }
+        }
+
+        /** v5: daily_suggestions gains the valuation tag and its explanation. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE daily_suggestions ADD COLUMN valuationTag TEXT")
+                db.execSQL("ALTER TABLE daily_suggestions ADD COLUMN valuationNote TEXT")
             }
         }
     }

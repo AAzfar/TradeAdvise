@@ -4,6 +4,7 @@ import com.tradeadvise.app.domain.market.SetupAnalyzer
 import com.tradeadvise.app.domain.model.AssetClass
 import com.tradeadvise.app.domain.model.DailySuggestion
 import com.tradeadvise.app.domain.model.ShariahStatus
+import com.tradeadvise.app.domain.model.ValuationTag
 import com.tradeadvise.app.ui.watchlist.MarketFilter
 import com.tradeadvise.app.ui.watchlist.WatchlistFilters
 import com.tradeadvise.app.ui.watchlist.applyFilters
@@ -36,6 +37,18 @@ class WatchlistFilterTest {
     @Test fun marketChipStillShowsOnlyPicks() {
         val f = WatchlistFilters(market = MarketFilter.CRYPTO)
         assertEquals(listOf("BNC"), all.applyFilters(f).map { it.id })
+    }
+
+    @Test fun undervaluedFilterLeavesOutValueTraps() {
+        val tagged = listOf(
+            all[0].copy(valuationTag = ValuationTag.UNDERVALUED),
+            all[1].copy(valuationTag = ValuationTag.UNDERVALUED),
+            all[2].copy(valuationTag = ValuationTag.VALUE_TRAP_RISK),
+            all[3],
+        )
+        val f = WatchlistFilters(undervaluedOnly = true)
+        assertEquals(listOf("BRK"), tagged.applyFilters(f).map { it.id })
+        assertEquals(listOf("BRK", "RNG"), tagged.applyFilters(f.copy(picksOnly = false)).map { it.id })
     }
 
     @Test fun allCategoriesShowsEverything() {
