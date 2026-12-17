@@ -134,8 +134,12 @@ object TradeSignalEngine {
         }
     }
 
-    /** The date [days] weekdays after [from] (exchange holidays aren't known, so it can be a day or two early). */
-    fun timeExitDate(from: LocalDate, days: Int): LocalDate {
+    /**
+     * The date [days] trading days after [from]. Stocks count weekdays (exchange holidays aren't known, so
+     * it can be a day or two early); crypto trades every day, so it counts calendar days.
+     */
+    fun timeExitDate(from: LocalDate, days: Int, assetClass: AssetClass): LocalDate {
+        if (assetClass == AssetClass.CRYPTO) return from.plusDays(days.toLong())
         var d = from
         var left = days
         while (left > 0) {
@@ -146,9 +150,11 @@ object TradeSignalEngine {
     }
 
     /** The plan note for a time exit, e.g. "Time exit: sell at the close on Wed 13 Jan 2027 (20 trading days) …". */
-    fun timeExitNote(from: LocalDate, days: Int): String =
-        "Time exit: sell at the close on ${NOTE_DATE.format(timeExitDate(from, days))} ($days trading days) " +
+    fun timeExitNote(from: LocalDate, days: Int, assetClass: AssetClass): String {
+        val span = if (assetClass == AssetClass.CRYPTO) "$days days; the daily close is 00:00 UTC" else "$days trading days"
+        return "Time exit: sell at the close on ${NOTE_DATE.format(timeExitDate(from, days, assetClass))} ($span) " +
             "if neither the stop nor the target is hit."
+    }
 
     private val NOTE_DATE = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.UK)
 

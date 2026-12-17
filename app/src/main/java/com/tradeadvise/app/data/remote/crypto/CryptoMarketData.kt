@@ -261,9 +261,9 @@ class CryptoSuggestionSource @Inject constructor(
         val lastPrice = candles.last().close
         // The newest daily candle is still forming; analyse closed candles only.
         val closed = candles.filter { it.closeTime < now }
-        // Setups stay on the window they were designed for: more candles would switch on Volume
-        // Breakout, which was only tested on stocks.
-        val analysis = SetupAnalyzer.analyze(closed.takeLast(SETUP_CANDLES), lastPrice)
+        // All 200 closed days: Volume Breakout needs 140 (its squeeze looks back 120 days). Tested on this
+        // coin list over 2018-2026 at +0.27R a trade (README, "Volume breakouts").
+        val analysis = SetupAnalyzer.analyze(closed, lastPrice)
         val valuation = metrics?.let { CryptoValuation.evaluate(it, closed, lastPrice) }
         return DailySuggestionDto(
             id = "CR-${asset.exchangeSymbol}",
@@ -331,7 +331,6 @@ class CryptoSuggestionSource @Inject constructor(
     companion object {
         /** Enough closed days for the Mayer Multiple, plus the candle that is still forming. */
         private const val CANDLE_LIMIT = CryptoValuation.MAYER_DAYS + 1
-        private const val SETUP_CANDLES = 119
         /** Keeps a 55-coin refresh well inside both exchanges' public rate limits. */
         private const val MAX_CONCURRENT_REQUESTS = 6
     }

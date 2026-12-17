@@ -138,11 +138,18 @@ class AutoChecklistTest {
 
     @Test fun timeExitCountsWeekdays() {
         val wed = LocalDate.of(2026, 12, 16)
-        assertEquals(LocalDate.of(2027, 1, 13), TradeSignalEngine.timeExitDate(wed, 20))
-        assertEquals(LocalDate.of(2026, 12, 21), TradeSignalEngine.timeExitDate(LocalDate.of(2026, 12, 18), 1)) // Fri → Mon
+        val my = AssetClass.MY_STOCK
+        assertEquals(LocalDate.of(2027, 1, 13), TradeSignalEngine.timeExitDate(wed, 20, my))
+        assertEquals(LocalDate.of(2026, 12, 21), TradeSignalEngine.timeExitDate(LocalDate.of(2026, 12, 18), 1, my)) // Fri → Mon
         assertEquals(
             "Time exit: sell at the close on Wed 13 Jan 2027 (20 trading days) if neither the stop nor the target is hit.",
-            TradeSignalEngine.timeExitNote(wed, 20),
+            TradeSignalEngine.timeExitNote(wed, 20, my),
+        )
+        // Crypto trades every day: 20 calendar days.
+        assertEquals(LocalDate.of(2027, 1, 5), TradeSignalEngine.timeExitDate(wed, 20, AssetClass.CRYPTO))
+        assertEquals(
+            "Time exit: sell at the close on Tue 5 Jan 2027 (20 days; the daily close is 00:00 UTC) if neither the stop nor the target is hit.",
+            TradeSignalEngine.timeExitNote(wed, 20, AssetClass.CRYPTO),
         )
     }
 

@@ -253,7 +253,8 @@ class ChecklistViewModel @Inject constructor(
     fun applySignal() {
         val signal = uiState.value.signal ?: return
         // A volume breakout's time exit goes into the notes, with its date, so it's saved with the plan.
-        val timeExit = signal.holdDays?.let { TradeSignalEngine.timeExitNote(LocalDate.now(clock), it) }
+        val assetClass = form.value.asset.assetClass
+        val timeExit = signal.holdDays?.let { TradeSignalEngine.timeExitNote(LocalDate.now(clock), it, assetClass) }
         form.update { f ->
             f.copy(
                 entry = signal.entry?.let(Formatters::plain) ?: f.entry,

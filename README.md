@@ -119,7 +119,7 @@ From the **closed** candles, `domain/market/SetupAnalyzer.kt` works out:
 
 - **Support / resistance:** the nearest 3-bar swing low below price and the nearest swing high above it. If there isn't one, it uses the recent range. If price is at its range highs, resistance is projected at 3 × ATR above price, and the card says it is projected.
 - **Setup type**, checked in this order:
-  - Volume Breakout: the last close is above the prior 20-day high on at least 1.5× its 20-day average volume, and either ADX (14) is above 25 or yesterday's Bollinger bandwidth was in the lowest fifth of the last 120 days (a squeeze). Needs 140 daily candles, so crypto (setups use 120 candles) never shows it; it was only tested on stocks.
+  - Volume Breakout: the last close is above the prior 20-day high on at least 1.5× its 20-day average volume, and either ADX (14) is above 25 or yesterday's Bollinger bandwidth was in the lowest fifth of the last 120 days (a squeeze). Needs 140 daily candles; the app analyses each coin's last 200 closed days, so a coin listed under 140 days ago can't show it.
   - Breakout Above Resistance: the last close is above the prior 20-day high
   - Pullback in Uptrend: price is above the 50-day average and within 1 ATR of the 20-day average
   - Support Bounce: price is within 1.5 ATR of support after a green day
@@ -279,7 +279,16 @@ Tested on Bursa's top 200 and the S&P 500, Jan 2022 – Nov 2025 (out of sample:
 | Buy setups before this change | 4,661 | +0.02 | −0.05 | +0.06 | −0.12 | +0.04 | +0.19 | −0.07 |
 | Volume breakout (stop 1 × ATR under the broken level, 3R target, 20 days) | 2,819 | +0.11 ±0.03 | +0.13 | +0.10 | +0.01 | +0.11 | +0.24 | +0.04 |
 
-It was the only rule tried that was positive in every year and in both markets. Its plan is part of the rule: `keySupport` is the broken level, `keyResistance` the 3R target, and the card labels them "Broken level" and "Target (3R)". It has no trend filter and no stop cap: adding the app's uptrend filter gave more per trade but lost in 2022 (−0.11R) and cut trades by a quarter, and a 3 ATR stop cap made it slightly worse. Caveats: the test uses today's universe (survivorship bias), and costs of roughly 0.05–0.1R a trade take much of the edge. The 20-day time exit is in the plan, but the app records outcomes only at the stop or the target: sell on the date in the plan notes yourself.
+It was the only rule tried that was positive in every year and in both markets.
+
+On crypto, the same rule unchanged, tested on the app's 54 coins over each coin's full Binance or Bitget daily history (2018 – Dec 2026, entries at the daily close, 20 calendar days):
+
+| Rule | Trades | Avg R | BTC + ETH | Other coins | Losing years |
+|---|---:|---:|---:|---:|---|
+| Crypto buy setups before this change | 1,542 | −0.07 | +0.22 | −0.09 | 6 of 10 |
+| Volume breakout | 1,265 | +0.27 ±0.05 | +0.31 | +0.26 | 2018 (−0.55, 14 trades), 2022 (−0.34) |
+
+It lost in the two bear markets and made money in every other year. Fees matter little (the median stop is 10.5% away, so 0.2% round-trip fees cost about 0.02R), but survivorship bias is larger than for stocks: the list is today's surviving coins. Its plan is part of the rule: `keySupport` is the broken level, `keyResistance` the 3R target, and the card labels them "Broken level" and "Target (3R)". It has no trend filter and no stop cap: adding the app's uptrend filter gave more per trade but lost in 2022 (−0.11R) and cut trades by a quarter, and a 3 ATR stop cap made it slightly worse. Caveats: the test uses today's universe (survivorship bias), and costs of roughly 0.05–0.1R a trade take much of the edge. The 20-day time exit is in the plan, but the app records outcomes only at the stop or the target: sell on the date in the plan notes yourself. For crypto that date is 20 calendar days out, at the 00:00 UTC daily close.
 
 ```bash
 cd pipeline
