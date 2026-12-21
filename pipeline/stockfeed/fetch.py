@@ -71,6 +71,7 @@ VALUED_COINS: dict[str, tuple[str, Optional[str], Optional[str]]] = {
     "STRK": ("starknet", None, "Starknet"),
     "SEI": ("sei-network", None, "Sei"),
     "TIA": ("celestia", None, "Celestia"),
+    "CELO": ("celo", None, "Celo"),
 }
 
 

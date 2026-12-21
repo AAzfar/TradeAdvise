@@ -207,6 +207,7 @@ object CryptoAssetCatalog {
         luno("ZRO", "LayerZero"),
         // Requested, but not listed on Luno Malaysia.
         notOnMyExchange("BGB", "Bitget Token", CryptoProvider.BITGET),
+        notOnMyExchange("CELO", "Celo", CryptoProvider.BINANCE),
         notOnMyExchange("HTX", "HTX DAO", CryptoProvider.BITGET),
         notOnMyExchange("PI", "Pi Network", CryptoProvider.BITGET),
         notOnMyExchange("WLD", "Worldcoin", CryptoProvider.BINANCE),
