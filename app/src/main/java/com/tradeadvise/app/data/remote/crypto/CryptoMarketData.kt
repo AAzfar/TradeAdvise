@@ -206,14 +206,13 @@ object CryptoAssetCatalog {
         luno("XRP", "XRP"),
         luno("ZRO", "LayerZero"),
         // Requested, but not listed on Luno Malaysia.
-        // BAT and NEXO: Luno listing not yet confirmed; move to luno() if it lists them.
         notOnMyExchange("BAT", "Basic Attention Token", CryptoProvider.BINANCE),
         notOnMyExchange("BGB", "Bitget Token", CryptoProvider.BITGET),
         notOnMyExchange("CELO", "Celo", CryptoProvider.BINANCE),
         notOnMyExchange("HTX", "HTX DAO", CryptoProvider.BITGET),
-        notOnMyExchange("NEXO", "Nexo", CryptoProvider.BINANCE),
         notOnMyExchange("PI", "Pi Network", CryptoProvider.BITGET),
         notOnMyExchange("WLD", "Worldcoin", CryptoProvider.BINANCE),
+        notOnMyExchange("ZEC", "Zcash", CryptoProvider.BINANCE),
     )
 }
 

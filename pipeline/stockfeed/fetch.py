@@ -58,6 +58,7 @@ VALUED_COINS: dict[str, tuple[str, Optional[str], Optional[str]]] = {
     "UNI": ("uniswap", "uni", None),
     "XLM": ("stellar", "xlm", "Stellar"),
     "XRP": ("ripple", "xrp", "XRPL"),
+    "ZEC": ("zcash", "zec", "Zcash"),
     "BNB": ("binancecoin", None, "BSC"),
     "SOL": ("solana", None, "Solana"),
     "AVAX": ("avalanche-2", None, "Avalanche"),
