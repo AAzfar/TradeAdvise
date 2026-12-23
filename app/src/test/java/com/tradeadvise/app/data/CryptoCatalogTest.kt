@@ -21,7 +21,7 @@ class CryptoCatalogTest {
     }
 
     @Test fun requestedCoinsAreTrackedButFlaggedAsNotOnLunoMy() {
-        for (base in listOf("BGB", "HTX", "PI", "WLD")) {
+        for (base in listOf("BAT", "BGB", "HTX", "NEXO", "PI", "WLD")) {
             val asset = byBase.getValue(base)
             assertNull("$base should not claim a Malaysian venue", asset.malaysiaVenue)
             assertEquals(ShariahStatus.UNVERIFIED, asset.shariahStatus)
