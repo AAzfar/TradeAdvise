@@ -46,6 +46,7 @@ VALUED_COINS: dict[str, tuple[str, Optional[str], Optional[str]]] = {
     "ETH": ("ethereum", "eth", None),
     "ADA": ("cardano", "ada", None),
     "ALGO": ("algorand", "algo", None),
+    "BAT": ("basic-attention-token", "bat", None),
     "BCH": ("bitcoin-cash", "bch", None),
     "CRV": ("curve-dao-token", "crv", None),
     "DOGE": ("dogecoin", "doge", None),

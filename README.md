@@ -256,7 +256,7 @@ A stock or coin needs **at least two** "cheap" measures and must pass **every** 
 | Use growing, price not | Active addresses (or network fees) up 5% or more on their longer average, price up no more than 5% in 30 days | CoinMetrics, DefiLlama |
 
 - **Checks:** at least 70% of the fully diluted supply is circulating (CoinGecko), and network use hasn't fallen more than 20%. Failing either shows **Value trap risk**.
-- 29 coins have enough free data to be tagged (`VALUED_COINS` in `fetch.py`). Coin numbers over 7 days old are ignored.
+- 31 coins have enough free data to be tagged (`VALUED_COINS` in `fetch.py`). Coin numbers over 7 days old are ignored.
 
 **Limits.** The thresholds are judgement calls and **haven't been backtested**: free sources don't give past fundamentals. In a broad crypto downturn many large coins pass at once, because MVRV and the Mayer Multiple fall together. Not included, for lack of a free source: P/E against its own 5-year average, NVT and developer activity. No DCF or dividend discount value is calculated.
 
