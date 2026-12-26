@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-19T15:41:19+08:00",
+  "generatedAt": "2026-12-26T16:21:58+08:00",
   "source": "backtest",
   "rule": {
     "stopBufferAtr": 0.5,
@@ -13,43 +13,43 @@
       "holdDays": 20
     }
   },
-  "from": "2025-12-04",
-  "to": "2026-11-20",
+  "from": "2025-12-10",
+  "to": "2026-11-26",
   "tradingDays": 250,
   "horizonDays": 10,
   "buySetups": {
-    "trades": 1560,
+    "trades": 1553,
     "avgR": 0.06,
-    "totalR": 94.3,
+    "totalR": 92.8,
     "winRatePercent": 35.5,
-    "targetHitPercent": 21.4,
-    "stoppedPercent": 59.2
+    "targetHitPercent": 21.5,
+    "stoppedPercent": 59.3
   },
   "byMarket": {
     "MY_STOCK": {
-      "trades": 690,
-      "avgR": 0.067,
-      "totalR": 46.2,
-      "winRatePercent": 35.8,
-      "targetHitPercent": 19.7,
-      "stoppedPercent": 57.8
+      "trades": 683,
+      "avgR": 0.058,
+      "totalR": 39.8,
+      "winRatePercent": 35.4,
+      "targetHitPercent": 19.6,
+      "stoppedPercent": 58.0
     },
     "US_STOCK": {
       "trades": 870,
-      "avgR": 0.055,
-      "totalR": 48.1,
-      "winRatePercent": 35.3,
-      "targetHitPercent": 22.8,
+      "avgR": 0.061,
+      "totalR": 52.9,
+      "winRatePercent": 35.5,
+      "targetHitPercent": 23.0,
       "stoppedPercent": 60.3
     }
   },
   "volumeBreakouts": {
-    "trades": 663,
-    "avgR": 0.142,
-    "totalR": 94.4,
-    "winRatePercent": 37.4,
+    "trades": 659,
+    "avgR": 0.131,
+    "totalR": 86.6,
+    "winRatePercent": 37.2,
     "targetHitPercent": 16.1,
-    "stoppedPercent": 54.0
+    "stoppedPercent": 54.5
   },
   "includesCosts": false
 }

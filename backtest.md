@@ -1,23 +1,23 @@
 # Ranking backtest: last 250 trading days
 
-Buy setups averaged +0.04R per trade over 2851 picks, better than the rest (-0.02R over 76332). The top 10 averaged +0.04R and beat the average pick (-0.02R).
+Buy setups averaged +0.04R per trade over 2846 picks, better than the rest (-0.02R over 75967). The top 10 averaged +0.04R and beat the average pick (-0.02R).
 
 | Group | Picks | Target hit | Stopped | Timed out | Avg R | Total R |
 |---|---:|---:|---:|---:|---:|---:|
-| All picks | 79183 | 50% | 35% | 14% | -0.02 | -1580.5 |
-| Buy setups | 2851 | 21% | 59% | 19% | +0.04 | +117.1 |
-| Not buy setups | 76332 | 51% | 35% | 14% | -0.02 | -1697.6 |
-| Rank 1-10 | 2398 | 20% | 60% | 20% | +0.04 | +95.1 |
-| Rank 11-25 | 3555 | 28% | 54% | 18% | +0.01 | +36.5 |
-| Rank 26-50 | 5941 | 33% | 52% | 15% | -0.03 | -187.1 |
-| Rank 51-100 | 11963 | 46% | 44% | 10% | -0.03 | -390.5 |
-| Rank 101+ | 55326 | 56% | 30% | 15% | -0.02 | -1134.4 |
-| Rank 1-10, buy setups only | 2153 | 20% | 60% | 20% | +0.05 | +100.3 |
-| Volume breakouts | 1049 | 16% | 54% | 30% | +0.13 | +136.1 |
-| Bursa | 35688 | 47% | 37% | 16% | -0.07 | -2365.5 |
-| Bursa buy setups | 1307 | 19% | 56% | 25% | +0.06 | +76.0 |
-| US | 43495 | 53% | 34% | 13% | +0.02 | +785.0 |
-| US buy setups | 1544 | 23% | 62% | 15% | +0.03 | +41.1 |
+| All picks | 78813 | 50% | 35% | 14% | -0.02 | -1328.2 |
+| Buy setups | 2846 | 21% | 59% | 19% | +0.04 | +121.7 |
+| Not buy setups | 75967 | 51% | 35% | 14% | -0.02 | -1449.9 |
+| Rank 1-10 | 2392 | 20% | 60% | 20% | +0.04 | +99.9 |
+| Rank 11-25 | 3556 | 28% | 54% | 18% | +0.02 | +70.9 |
+| Rank 26-50 | 5935 | 33% | 52% | 15% | -0.03 | -190.6 |
+| Rank 51-100 | 11934 | 46% | 44% | 10% | -0.03 | -326.8 |
+| Rank 101+ | 54996 | 56% | 30% | 15% | -0.02 | -981.7 |
+| Rank 1-10, buy setups only | 2148 | 20% | 60% | 20% | +0.05 | +105.8 |
+| Volume breakouts | 1040 | 16% | 54% | 30% | +0.13 | +134.3 |
+| Bursa | 35472 | 47% | 37% | 16% | -0.06 | -2162.3 |
+| Bursa buy setups | 1296 | 19% | 56% | 24% | +0.05 | +71.3 |
+| US | 43341 | 53% | 34% | 13% | +0.02 | +834.1 |
+| US buy setups | 1550 | 23% | 62% | 15% | +0.03 | +50.5 |
 
 0 picks are still within their holding window (10 trading days, 20 for volume breakouts) and are not counted yet.
 
@@ -29,4 +29,4 @@ Buy setups averaged +0.04R per trade over 2851 picks, better than the rest (-0.0
 - Not investment advice: past results of a rule-based ranking don't predict future ones.
 - Backtest: today's universe and Shariah list, so delisted or demoted stocks are missing (a small upward bias).
 
-Generated 2026-12-19 15:41 MYT.
+Generated 2026-12-26 16:21 MYT.
